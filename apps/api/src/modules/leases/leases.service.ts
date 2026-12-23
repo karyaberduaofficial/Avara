@@ -190,6 +190,23 @@ export class LeasesService {
         data: { status: 'REVOKED', endsAt: now },
       });
 
+      // Also cascade revoke active unit access credentials & unconsumed QR tokens (FR-RES-006)
+      const affectedCreds = await tx.accessCredential.findMany({
+        where: { unitId: lease.unitId, status: 'ACTIVE' },
+        select: { id: true },
+      });
+      if (affectedCreds.length > 0) {
+        const credIds = affectedCreds.map((c) => c.id);
+        await tx.accessCredential.updateMany({
+          where: { id: { in: credIds } },
+          data: { status: 'REVOKED', revokedAt: now, revokeReason: 'Lease terminated cascade' },
+        });
+        await tx.qrToken.updateMany({
+          where: { credentialId: { in: credIds }, revokedAt: null },
+          data: { revokedAt: now },
+        });
+      }
+
       const activeOwner = await tx.unitRelationship.findFirst({
         where: {
           unitId: lease.unitId,

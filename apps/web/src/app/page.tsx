@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { RefreshCw, ShieldAlert, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { AccessControlPanel } from '@/components/access-control-panel';
 import { AppShell, type CurrentStaffUser } from '@/components/app-shell';
 import { StatusBadge, type BadgeTone } from '@/components/status-badge';
 import { UnitsResidentsPanel } from '@/components/units-residents-panel';
@@ -189,6 +190,8 @@ export default function DashboardPage() {
       {/* State 5: Populated Operational View */}
       {activeSection === 'units' ? (
         <UnitsResidentsPanel user={user} />
+      ) : activeSection === 'access' ? (
+        <AccessControlPanel user={user} />
       ) : (
         overviewQuery.data && (
         <div className="space-y-6">

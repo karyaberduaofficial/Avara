@@ -24,6 +24,11 @@ describe('LeasesService — Atomic Cascade Revocation on Lease Termination (FR-R
         findFirst: vi.fn().mockResolvedValue({ id: 'owner-rel' }), // unit still has owner
       },
       accessGrant: { updateMany: vi.fn().mockResolvedValue({ count: 2 }) },
+      accessCredential: {
+        findMany: vi.fn().mockResolvedValue([{ id: 'cred-1' }]),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+      qrToken: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       unit: { update: vi.fn().mockResolvedValue({}) },
     };
 

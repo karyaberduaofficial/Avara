@@ -170,4 +170,34 @@ export type CreateUnitInput = z.infer<typeof createUnitSchema>;
 export type UpdateUnitInput = z.infer<typeof updateUnitSchema>;
 export type CreateLeaseInput = z.infer<typeof createLeaseSchema>;
 export type TerminateLeaseInput = z.infer<typeof terminateLeaseSchema>;
+export const createCredentialSchema = z
+  .object({
+    userId: z.string().uuid(),
+    unitId: z.string().uuid().nullable().optional(),
+    accessPointId: z.string().uuid().nullable().optional(),
+    method: z.enum(['DYNAMIC_QR', 'NFC_CARD', 'NFC_HCE']),
+    startsAtUtc: z.string().datetime().optional(),
+    endsAtUtc: z.string().datetime().nullable().optional(),
+  })
+  .refine(
+    (d) =>
+      !d.startsAtUtc ||
+      !d.endsAtUtc ||
+      new Date(d.endsAtUtc).getTime() > new Date(d.startsAtUtc).getTime(),
+    {
+      message: 'Waktu berakhir kredensial harus setelah waktu mulai.',
+      path: ['endsAtUtc'],
+    },
+  );
+
+export const provisionNfcSchema = z.object({
+  userId: z.string().uuid(),
+  unitId: z.string().uuid(),
+  accessPointId: z.string().uuid().optional(),
+  method: z.enum(['NFC_CARD', 'NFC_HCE']).default('NFC_CARD'),
+  endsAtUtc: z.string().datetime().nullable().optional(),
+});
+
 export type InviteFamilyMemberInput = z.infer<typeof inviteFamilyMemberSchema>;
+export type CreateCredentialInput = z.infer<typeof createCredentialSchema>;
+export type ProvisionNfcInput = z.infer<typeof provisionNfcSchema>;

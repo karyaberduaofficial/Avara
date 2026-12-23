@@ -90,7 +90,7 @@ export async function mobileApiRequest<T>(
     fetch(`${API_BASE}${path}`, {
       ...options,
       headers: {
-        'Content-Type': 'application/json',
+        ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
         ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
         ...(options.headers ?? {}),
       },

@@ -85,6 +85,66 @@ enum AuditResult {
   DENIED
 }
 
+enum IntegrationMode {
+  PHYSICAL_INTEGRATION
+  SIMULATED
+  DEMO_MEDIA
+  PLANNED
+  OFFLINE
+  ERROR
+}
+
+enum DeviceCategory {
+  ACCESS
+  LIGHTING
+  CLIMATE
+  CURTAIN
+  SAFETY_SENSOR
+  CCTV
+  FACILITY
+}
+
+enum DeviceLifecycleStatus {
+  PROVISIONING
+  ONLINE
+  OFFLINE
+  DEGRADED
+  ERROR
+  MAINTENANCE
+  RETIRED
+  UNKNOWN
+}
+
+enum AccessMethod {
+  DYNAMIC_QR
+  NFC_CARD
+  NFC_HCE
+  EMERGENCY_OVERRIDE
+}
+
+enum CredentialStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+  REVOKED
+  EXPIRED
+  REJECTED
+}
+
+enum AccessDecision {
+  GRANTED
+  DENIED
+}
+
+enum DoorCommandProgress {
+  ACCESS_GRANTED
+  UNLOCK_COMMAND_SENT
+  DEVICE_ACKNOWLEDGED
+  DOOR_OPEN_CONFIRMED
+  FAILED
+  TIMEOUT
+}
+
 // =============================================================================
 // 1. IDENTITY, RBAC & SESSIONS
 // =============================================================================
@@ -109,6 +169,10 @@ model User {
   leases              Lease[]
   grantsIssued        AccessGrant[] @relation("AccessGrantIssuer")
   grantsReceived      AccessGrant[] @relation("AccessGrantGrantee")
+  accessCredentials   AccessCredential[]
+  issuedQrTokens      QrToken[]
+  accessEvents        AccessEvent[]
+  emergencyEvents     EmergencyAccessEvent[]
   auditLogs           AuditLog[]
 
   @@index([accountStatus])
@@ -216,6 +280,8 @@ model Building {
   floors    Floor[]
   units     Unit[]
   areas     Area[]
+  devices   Device[]
+  accessPoints AccessPoint[]
 
   @@map("buildings")
 }
@@ -249,6 +315,8 @@ model Area {
 
   building   Building @relation(fields: [buildingId], references: [id], onDelete: Cascade)
   floor      Floor?   @relation(fields: [floorId], references: [id], onDelete: SetNull)
+  devices    Device[]
+  accessPoints AccessPoint[]
 
   @@unique([buildingId, code])
   @@index([floorId])
@@ -273,6 +341,9 @@ model Unit {
   relationships UnitRelationship[]
   leases        Lease[]
   accessGrants  AccessGrant[]
+  devices       Device[]
+  accessPoints  AccessPoint[]
+  accessCredentials AccessCredential[]
 
   @@unique([buildingId, unitCode])
   @@index([floorId])
@@ -339,7 +410,162 @@ model AccessGrant {
 }
 
 // =============================================================================
-// 3. APPEND-ONLY AUDIT LOG (FR-LOG-001..006)
+// 3. DEVICES CORE & SMART DOOR ACCESS (FASE 3 & 4)
+// =============================================================================
+
+model Device {
+  id               String                @id @default(uuid()) @db.Uuid
+  buildingId       String                @map("building_id") @db.Uuid
+  unitId           String?               @map("unit_id") @db.Uuid
+  areaId           String?               @map("area_id") @db.Uuid
+  deviceCode       String                @unique @map("device_code")
+  name             String
+  category         DeviceCategory
+  integrationMode  IntegrationMode       @default(SIMULATED) @map("integration_mode")
+  vendor           String                @default("AVARA-SIM")
+  model            String                @default("Virtual-v1")
+  firmwareVersion  String?               @map("firmware_version")
+  lifecycleStatus  DeviceLifecycleStatus @default(ONLINE) @map("lifecycle_status")
+  isSafetyCritical Boolean               @default(false) @map("is_safety_critical")
+  hasDoorSensor    Boolean               @default(false) @map("has_door_sensor")
+  lastSeenAt       DateTime?             @map("last_seen_at") @db.Timestamptz(6)
+  metadata         Json                  @default("{}")
+  createdAt        DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  building         Building              @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  unit             Unit?                 @relation(fields: [unitId], references: [id], onDelete: SetNull)
+  area             Area?                 @relation(fields: [areaId], references: [id], onDelete: SetNull)
+  accessPoints     AccessPoint[]
+
+  @@index([buildingId, category])
+  @@index([unitId])
+  @@index([areaId])
+  @@map("devices")
+}
+
+model AccessPoint {
+  id            String     @id @default(uuid()) @db.Uuid
+  buildingId    String     @map("building_id") @db.Uuid
+  unitId        String?    @map("unit_id") @db.Uuid
+  areaId        String?    @map("area_id") @db.Uuid
+  deviceId      String     @map("device_id") @db.Uuid
+  code          String     @unique
+  name          String
+  locationLabel String     @map("location_label")
+  status        UnitStatus @default(ACTIVE)
+  hasDoorSensor Boolean    @default(false) @map("has_door_sensor")
+  createdAt     DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  building      Building               @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  unit          Unit?                  @relation(fields: [unitId], references: [id], onDelete: SetNull)
+  area          Area?                  @relation(fields: [areaId], references: [id], onDelete: SetNull)
+  device        Device                 @relation(fields: [deviceId], references: [id], onDelete: Restrict)
+  credentials   AccessCredential[]
+  qrTokens      QrToken[]
+  accessEvents  AccessEvent[]
+  emergencyEvents EmergencyAccessEvent[]
+
+  @@index([unitId])
+  @@index([areaId])
+  @@map("access_points")
+}
+
+model AccessCredential {
+  id            String           @id @default(uuid()) @db.Uuid
+  userId        String           @map("user_id") @db.Uuid
+  unitId        String?          @map("unit_id") @db.Uuid
+  accessPointId String?          @map("access_point_id") @db.Uuid
+  method        AccessMethod
+  credentialRef String           @unique @map("credential_ref")
+  status        CredentialStatus @default(ACTIVE)
+  startsAt      DateTime         @default(now()) @map("starts_at") @db.Timestamptz(6)
+  endsAt        DateTime?        @map("ends_at") @db.Timestamptz(6)
+  revokedAt     DateTime?        @map("revoked_at") @db.Timestamptz(6)
+  revokedBy     String?          @map("revoked_by") @db.Uuid
+  revokeReason  String?          @map("revoke_reason")
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  unit          Unit?            @relation(fields: [unitId], references: [id], onDelete: SetNull)
+  accessPoint   AccessPoint?     @relation(fields: [accessPointId], references: [id], onDelete: SetNull)
+  qrTokens      QrToken[]
+  accessEvents  AccessEvent[]
+
+  @@index([userId, status])
+  @@index([unitId, status])
+  @@map("access_credentials")
+}
+
+model QrToken {
+  id             String    @id @default(uuid()) @db.Uuid
+  credentialId   String    @map("credential_id") @db.Uuid
+  accessPointId  String    @map("access_point_id") @db.Uuid
+  issuedByUserId String    @map("issued_by_user_id") @db.Uuid
+  tokenHash      String    @unique @map("token_hash")
+  purpose        String    @default("RESIDENT_ENTRY")
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(6)
+  maxUses        Int       @default(1) @map("max_uses")
+  usedCount      Int       @default(0) @map("used_count")
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(6)
+  consumedAt     DateTime? @map("consumed_at") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  credential     AccessCredential @relation(fields: [credentialId], references: [id], onDelete: Cascade)
+  accessPoint    AccessPoint      @relation(fields: [accessPointId], references: [id], onDelete: Cascade)
+  issuedBy       User             @relation(fields: [issuedByUserId], references: [id], onDelete: Cascade)
+
+  @@index([credentialId, revokedAt])
+  @@index([expiresAt])
+  @@map("qr_tokens")
+}
+
+model AccessEvent {
+  id                 String              @id @default(uuid()) @db.Uuid
+  userId             String?             @map("user_id") @db.Uuid
+  credentialId       String?             @map("credential_id") @db.Uuid
+  accessPointId      String              @map("access_point_id") @db.Uuid
+  controllerDeviceId String?             @map("controller_device_id") @db.Uuid
+  method             AccessMethod
+  decision           AccessDecision
+  progress           DoorCommandProgress
+  hasDoorSensor      Boolean             @default(false) @map("has_door_sensor")
+  reasonCode         String              @map("reason_code")
+  deviceEventId      String?             @map("device_event_id")
+  occurredAt         DateTime            @default(now()) @map("occurred_at") @db.Timestamptz(6)
+
+  user               User?               @relation(fields: [userId], references: [id], onDelete: SetNull)
+  credential         AccessCredential?   @relation(fields: [credentialId], references: [id], onDelete: SetNull)
+  accessPoint        AccessPoint         @relation(fields: [accessPointId], references: [id], onDelete: Cascade)
+
+  @@index([occurredAt(sort: Desc)])
+  @@index([accessPointId, occurredAt(sort: Desc)])
+  @@index([userId, occurredAt(sort: Desc)])
+  @@map("access_events")
+}
+
+model EmergencyAccessEvent {
+  id              String              @id @default(uuid()) @db.Uuid
+  actorUserId     String              @map("actor_user_id") @db.Uuid
+  accessPointId   String              @map("access_point_id") @db.Uuid
+  reason          String
+  durationSeconds Int                 @default(30) @map("duration_seconds")
+  approvedBy      String?             @map("approved_by") @db.Uuid
+  progress        DoorCommandProgress
+  result          AuditResult
+  occurredAt      DateTime            @default(now()) @map("occurred_at") @db.Timestamptz(6)
+
+  actor           User                @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+  accessPoint     AccessPoint         @relation(fields: [accessPointId], references: [id], onDelete: Cascade)
+
+  @@index([occurredAt(sort: Desc)])
+  @@map("emergency_access_events")
+}
+
+// =============================================================================
+// 4. APPEND-ONLY AUDIT LOG (FR-LOG-001..006)
 // =============================================================================
 
 model AuditLog {

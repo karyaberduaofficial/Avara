@@ -2,7 +2,20 @@ import 'dotenv/config';
 import path from 'node:path';
 import dotenv from 'dotenv';
 import argon2 from 'argon2';
-import { PrismaClient, RoleCode, AccountStatus, OccupancyMode, UnitRelationshipType, AreaType, AuditResult } from '@prisma/client';
+import {
+  PrismaClient,
+  RoleCode,
+  AccountStatus,
+  OccupancyMode,
+  UnitRelationshipType,
+  AreaType,
+  AuditResult,
+  DeviceCategory,
+  IntegrationMode,
+  DeviceLifecycleStatus,
+  AccessMethod,
+  CredentialStatus,
+} from '@prisma/client';
 import { PERMISSION_KEYS, ROLE_PERMISSIONS_BASELINE } from '@avara/shared-types';
 
 // Load root monorepo .env when run from apps/api
@@ -127,8 +140,9 @@ async function main() {
     { code: 'CORRIDOR-12', name: 'Koridor Lantai 12', areaType: AreaType.CORRIDOR, floorNum: 12, isPublic: false },
     { code: 'FAC-GYM-01', name: 'AVARA Fitness & Gym Center', areaType: AreaType.FACILITY, floorNum: 1, isPublic: false },
   ];
+  const areaRecords = new Map<string, string>();
   for (const a of areaSpecs) {
-    await prisma.area.upsert({
+    const rec = await prisma.area.upsert({
       where: { buildingId_code: { buildingId: building.id, code: a.code } },
       update: { name: a.name, areaType: a.areaType },
       create: {
@@ -140,6 +154,7 @@ async function main() {
         isPublic: a.isPublic,
       },
     });
+    areaRecords.set(a.code, rec.id);
   }
 
   const unitSpecs: Array<{ code: string; floorNum: number; occupancy: OccupancyMode; beds: number; sqm: number }> = [
@@ -253,7 +268,116 @@ async function main() {
     });
   }
 
-  // 6. Initial Append-Only Audit Log Entry
+  // 6. Smart Door Access Devices, Access Points & Credentials (Phase 3 — SIMULATED Mode)
+  const lobbyAreaId = areaRecords.get('LOBBY-MAIN')!;
+  const nowSeen = new Date();
+
+  const lockSpecs = [
+    {
+      deviceCode: 'LOCK-LOBBY-01',
+      name: 'Access Controller Lobby Utama',
+      unitId: null as string | null,
+      areaId: lobbyAreaId as string | null,
+      hasDoorSensor: true,
+      apCode: 'AP-LOBBY-MAIN',
+      apName: 'Pintu Utama Lobby AVARA',
+      locationLabel: 'Lantai 1 — Main Lobby Gate',
+    },
+    {
+      deviceCode: 'LOCK-12A-01',
+      name: 'Smart Lock Unit 12A',
+      unitId: unit12A,
+      areaId: null,
+      hasDoorSensor: false, // Explicitly no physical door sensor -> UI MUST stop at DEVICE_ACKNOWLEDGED
+      apCode: 'AP-UNIT-12A',
+      apName: 'Pintu Utama Unit 12A',
+      locationLabel: 'Lantai 12 — Unit 12A',
+    },
+    {
+      deviceCode: 'LOCK-12B-01',
+      name: 'Smart Lock Unit 12B',
+      unitId: unit12B,
+      areaId: null,
+      hasDoorSensor: true,
+      apCode: 'AP-UNIT-12B',
+      apName: 'Pintu Utama Unit 12B',
+      locationLabel: 'Lantai 12 — Unit 12B',
+    },
+  ];
+
+  const accessPointRecords = new Map<string, string>();
+  for (const ls of lockSpecs) {
+    const dev = await prisma.device.upsert({
+      where: { deviceCode: ls.deviceCode },
+      update: {
+        hasDoorSensor: ls.hasDoorSensor,
+        lifecycleStatus: DeviceLifecycleStatus.ONLINE,
+        lastSeenAt: nowSeen,
+      },
+      create: {
+        buildingId: building.id,
+        unitId: ls.unitId,
+        areaId: ls.areaId,
+        deviceCode: ls.deviceCode,
+        name: ls.name,
+        category: DeviceCategory.ACCESS,
+        integrationMode: IntegrationMode.SIMULATED,
+        vendor: 'AVARA-SIM',
+        model: 'SmartLock-QR-Sim-v1',
+        lifecycleStatus: DeviceLifecycleStatus.ONLINE,
+        hasDoorSensor: ls.hasDoorSensor,
+        lastSeenAt: nowSeen,
+      },
+    });
+
+    const ap = await prisma.accessPoint.upsert({
+      where: { code: ls.apCode },
+      update: { hasDoorSensor: ls.hasDoorSensor, deviceId: dev.id },
+      create: {
+        buildingId: building.id,
+        unitId: ls.unitId,
+        areaId: ls.areaId,
+        deviceId: dev.id,
+        code: ls.apCode,
+        name: ls.apName,
+        locationLabel: ls.locationLabel,
+        hasDoorSensor: ls.hasDoorSensor,
+      },
+    });
+    accessPointRecords.set(ls.apCode, ap.id);
+  }
+
+  const credSpecs: Array<{
+    ref: string;
+    userId: string;
+    unitId: string | null;
+    apCode: string | null;
+    method: AccessMethod;
+  }> = [
+    { ref: 'CRD-QR-TENANT-12A', userId: tenantId, unitId: unit12A, apCode: null, method: AccessMethod.DYNAMIC_QR },
+    { ref: 'CRD-NFC-TENANT-12A', userId: tenantId, unitId: unit12A, apCode: 'AP-UNIT-12A', method: AccessMethod.NFC_CARD },
+    { ref: 'CRD-QR-FAMILY-12A', userId: familyId, unitId: unit12A, apCode: null, method: AccessMethod.DYNAMIC_QR },
+    { ref: 'CRD-QR-OWNER-12B', userId: ownerId, unitId: unit12B, apCode: null, method: AccessMethod.DYNAMIC_QR },
+    { ref: 'CRD-QR-OWNER-12A', userId: ownerId, unitId: unit12A, apCode: 'AP-UNIT-12A', method: AccessMethod.DYNAMIC_QR },
+    { ref: 'CRD-QR-MANAGER', userId: userRecords.get('manager@avara-demo.id')!, unitId: null, apCode: 'AP-LOBBY-MAIN', method: AccessMethod.DYNAMIC_QR },
+  ];
+
+  for (const cs of credSpecs) {
+    await prisma.accessCredential.upsert({
+      where: { credentialRef: cs.ref },
+      update: { status: CredentialStatus.ACTIVE, revokedAt: null },
+      create: {
+        userId: cs.userId,
+        unitId: cs.unitId,
+        accessPointId: cs.apCode ? accessPointRecords.get(cs.apCode) ?? null : null,
+        method: cs.method,
+        credentialRef: cs.ref,
+        status: CredentialStatus.ACTIVE,
+      },
+    });
+  }
+
+  // 7. Initial Append-Only Audit Log Entry
   const auditCount = await prisma.auditLog.count();
   if (auditCount === 0) {
     await prisma.auditLog.create({

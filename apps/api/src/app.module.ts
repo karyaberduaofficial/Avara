@@ -6,9 +6,11 @@ import { PermissionsGuard } from './common/guards/permissions.guard';
 import { EnvelopeInterceptor } from './common/interceptors/envelope.interceptor';
 import { PrismaModule } from './common/prisma/prisma.module';
 import { RedisModule } from './common/redis/redis.module';
+import { AccessModule } from './modules/access/access.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { LeasesModule } from './modules/leases/leases.module';
+import { RealtimeModule } from './modules/realtime/realtime.module';
 import { ResidentsModule } from './modules/residents/residents.module';
 import { SystemModule } from './modules/system/system.module';
 import { UnitsModule } from './modules/units/units.module';
@@ -19,10 +21,12 @@ import { UnitsModule } from './modules/units/units.module';
     RedisModule,
     AuditModule,
     AuthModule,
+    RealtimeModule,
     SystemModule,
     ResidentsModule,
     UnitsModule,
     LeasesModule,
+    AccessModule,
   ],
   providers: [
     { provide: APP_INTERCEPTOR, useClass: EnvelopeInterceptor },
