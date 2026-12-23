@@ -340,6 +340,68 @@ export const updateIncidentSchema = z.object({
   resolutionNote: z.string().trim().max(2000).optional(),
 });
 
+// =============================================================================
+// FASE 6 — CCTV PRIVACY ENGINE & BILLING IDEMPOTENCY SCHEMAS
+// =============================================================================
+
+export const createFootageRequestSchema = z
+  .object({
+    cameraId: z.string().uuid('cameraId harus UUID valid'),
+    rangeStartsAtUtc: z.string().datetime(),
+    rangeEndsAtUtc: z.string().datetime(),
+    incidentReference: z.string().trim().max(120).optional(),
+    reason: z.string().trim().min(10, 'Alasan permintaan rekaman minimal 10 karakter').max(1000),
+  })
+  .refine((d) => new Date(d.rangeEndsAtUtc).getTime() > new Date(d.rangeStartsAtUtc).getTime(), {
+    message: 'Waktu selesai rekaman harus setelah waktu mulai.',
+    path: ['rangeEndsAtUtc'],
+  });
+
+export const reviewFootageRequestSchema = z.object({
+  decision: z.enum(['APPROVE', 'REJECT']),
+  reviewNote: z.string().trim().min(3).max(1000),
+});
+
+export const createInvoiceSchema = z.object({
+  unitId: z.string().uuid('unitId harus UUID valid'),
+  billedUserId: z.string().uuid('billedUserId harus UUID valid'),
+  billingPeriod: z.string().regex(/^\d{4}-\d{2}$/, 'Format periode YYYY-MM'),
+  dueDateUtc: z.string().datetime(),
+  notes: z.string().trim().max(500).optional(),
+  items: z
+    .array(
+      z.object({
+        itemType: z.enum(['IPL', 'UTILITY', 'FACILITY', 'PENALTY', 'OTHER']),
+        description: z.string().trim().min(2).max(200),
+        quantity: z.number().int().min(1).max(1000).default(1),
+        unitPriceIdr: z.number().int().min(0).max(500_000_000),
+      }),
+    )
+    .min(1, 'Minimal 1 item tagihan'),
+});
+
+export const recordManualPaymentSchema = z.object({
+  invoiceId: z.string().uuid(),
+  method: z.enum(['MANUAL_BANK_TRANSFER', 'MANUAL_CASH']).default('MANUAL_BANK_TRANSFER'),
+  amountIdr: z.number().int().min(1).max(500_000_000),
+  providerReference: z.string().trim().min(4).max(120),
+  notes: z.string().trim().max(500).optional(),
+});
+
+export const initiateSandboxCheckoutSchema = z.object({
+  method: z.enum(['VIRTUAL_ACCOUNT_SANDBOX', 'QRIS_SANDBOX']).default('VIRTUAL_ACCOUNT_SANDBOX'),
+  amountIdr: z.number().int().min(1).max(500_000_000).optional(),
+});
+
+export const paymentWebhookPayloadSchema = z.object({
+  eventId: z.string().trim().min(6).max(128),
+  providerReference: z.string().trim().min(4).max(128),
+  invoiceNumber: z.string().trim().min(4).max(64).optional(),
+  amountIdr: z.number().int().min(1).max(500_000_000),
+  status: z.enum(['CONFIRMED', 'FAILED', 'REFUNDED']),
+  paidAtUtc: z.string().datetime().optional(),
+});
+
 export type CreateCredentialInput = z.infer<typeof createCredentialSchema>;
 export type ProvisionNfcInput = z.infer<typeof provisionNfcSchema>;
 export type UpdateSceneInput = z.infer<typeof updateSceneSchema>;
@@ -358,3 +420,9 @@ export type CancelFacilityBookingInput = z.infer<typeof cancelFacilityBookingSch
 export type CreateAnnouncementInput = z.infer<typeof createAnnouncementSchema>;
 export type CreateIncidentInput = z.infer<typeof createIncidentSchema>;
 export type UpdateIncidentInput = z.infer<typeof updateIncidentSchema>;
+export type CreateFootageRequestInput = z.infer<typeof createFootageRequestSchema>;
+export type ReviewFootageRequestInput = z.infer<typeof reviewFootageRequestSchema>;
+export type CreateInvoiceInput = z.infer<typeof createInvoiceSchema>;
+export type RecordManualPaymentInput = z.infer<typeof recordManualPaymentSchema>;
+export type InitiateSandboxCheckoutInput = z.infer<typeof initiateSandboxCheckoutSchema>;
+export type PaymentWebhookPayloadInput = z.infer<typeof paymentWebhookPayloadSchema>;

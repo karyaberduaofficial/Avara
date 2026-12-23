@@ -49,8 +49,8 @@ const NAV_ITEMS: NavItemDef[] = [
   { id: 'visitors', label: 'Visitors', requiredPerm: 'visitors:manage', implemented: true, icon: Users },
   { id: 'facilities', label: 'Facilities', requiredPerm: 'facilities:manage', implemented: true, icon: CalendarDays },
   { id: 'comms', label: 'Comms & Emergency', requiredPerm: 'announcements:read', implemented: true, icon: Megaphone },
-  { id: 'cctv', label: 'CCTV & Privacy', requiredPerm: 'cctv:config:manage', implemented: false, phaseHint: 'Fase 6', icon: Camera },
-  { id: 'billing', label: 'Billing', requiredPerm: 'billing:manage', implemented: false, phaseHint: 'Fase 6', icon: CreditCard },
+  { id: 'cctv', label: 'CCTV & Privacy', requiredPerm: 'cctv:config:manage', implemented: true, icon: Camera },
+  { id: 'billing', label: 'Billing', requiredPerm: 'billing:manage', implemented: true, icon: CreditCard },
   { id: 'audit', label: 'Audit Logs', requiredPerm: 'audit:read:scoped', implemented: true, icon: ShieldAlert },
 ];
 
@@ -104,6 +104,15 @@ export function AppShell({
       item.requiredPerm === 'facilities:manage' &&
       (user.permissions.includes('facilities:approve') || user.permissions.includes('facilities:book:self'))
     ) {
+      return true;
+    }
+    if (
+      item.requiredPerm === 'cctv:config:manage' &&
+      (user.permissions.includes('cctv:view:common:scoped') || user.permissions.includes('cctv:view:private:scoped'))
+    ) {
+      return true;
+    }
+    if (item.requiredPerm === 'billing:manage' && user.permissions.includes('billing:read:self')) {
       return true;
     }
     return false;
@@ -207,7 +216,11 @@ export function AppShell({
                               ? 'Facility Registry & Concurrency-Safe Booking'
                               : activeSection === 'comms'
                                 ? 'Announcements, Notifications & Emergency Incidents'
-                                : 'Operations Overview'}
+                                : activeSection === 'cctv'
+                                  ? 'CCTV Privacy Engine (Protected Demo Mode)'
+                                  : activeSection === 'billing'
+                                    ? 'Billing, Invoices & Verified Webhook Logs'
+                                    : 'Operations Overview'}
             </h1>
             <p className="text-xs text-gray-500">
               Zona waktu properti: Asia/Jakarta (WIB) · Backend RBAC Enforcement Aktif

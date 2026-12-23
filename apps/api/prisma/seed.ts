@@ -17,8 +17,10 @@ import {
   CredentialStatus,
   SceneKey,
   AnnouncementPriority,
+  InvoiceStatus,
   MaintenanceTicketStatus,
   PackageStatus,
+  PrivacyZone,
   TicketPriority,
 } from '@prisma/client';
 import { PERMISSION_KEYS, ROLE_PERMISSIONS_BASELINE } from '@avara/shared-types';
@@ -699,7 +701,128 @@ async function main() {
     });
   }
 
-  // 9. Initial Append-Only Audit Log Entry
+  // 9. CCTV Demo Cameras & Multi-Item Billing Invoices (Phase 6)
+  const cctvSpecs = [
+    {
+      deviceCode: 'CCTV-LOBBY-01',
+      cameraCode: 'CAM-LOBBY-01',
+      cameraName: 'Kamera Lobby Utama AVARA',
+      privacyZone: PrivacyZone.COMMON_RESTRICTED,
+      unitId: null as string | null,
+      areaId: lobbyAreaId as string | null,
+      streamSourceRef: 'demo/lobby-main-demo.mp4',
+    },
+    {
+      deviceCode: 'CCTV-12A-LR',
+      cameraCode: 'CAM-12A-LR',
+      cameraName: 'Kamera Privat Ruang Tamu Unit 12A',
+      privacyZone: PrivacyZone.PRIVATE_UNIT,
+      unitId: unit12A,
+      areaId: null,
+      streamSourceRef: 'demo/unit-12a-living-demo.mp4',
+    },
+    {
+      deviceCode: 'CCTV-12B-LR',
+      cameraCode: 'CAM-12B-LR',
+      cameraName: 'Kamera Privat Ruang Tamu Unit 12B',
+      privacyZone: PrivacyZone.PRIVATE_UNIT,
+      unitId: unit12B,
+      areaId: null,
+      streamSourceRef: 'demo/unit-12b-living-demo.mp4',
+    },
+  ];
+
+  for (const cs of cctvSpecs) {
+    const dev = await prisma.device.upsert({
+      where: { deviceCode: cs.deviceCode },
+      update: { name: cs.cameraName, integrationMode: IntegrationMode.DEMO_MEDIA, lifecycleStatus: DeviceLifecycleStatus.ONLINE, lastSeenAt: nowSeen },
+      create: {
+        buildingId: building.id,
+        unitId: cs.unitId,
+        areaId: cs.areaId,
+        deviceCode: cs.deviceCode,
+        name: cs.cameraName,
+        category: DeviceCategory.CCTV,
+        integrationMode: IntegrationMode.DEMO_MEDIA,
+        vendor: 'AVARA-DEMO-MEDIA',
+        model: 'Protected-Demo-Cam-v1',
+        lifecycleStatus: DeviceLifecycleStatus.ONLINE,
+        lastSeenAt: nowSeen,
+      },
+    });
+
+    await prisma.camera.upsert({
+      where: { cameraCode: cs.cameraCode },
+      update: {
+        cameraName: cs.cameraName,
+        privacyZone: cs.privacyZone,
+        streamSourceRef: cs.streamSourceRef,
+        integrationMode: IntegrationMode.DEMO_MEDIA,
+      },
+      create: {
+        buildingId: building.id,
+        deviceId: dev.id,
+        areaId: cs.areaId,
+        ownerUnitId: cs.unitId,
+        cameraCode: cs.cameraCode,
+        cameraName: cs.cameraName,
+        privacyZone: cs.privacyZone,
+        integrationMode: IntegrationMode.DEMO_MEDIA,
+        streamBucket: process.env.MINIO_BUCKET_CCTV_DEMO || 'avara-cctv-demo',
+        streamSourceRef: cs.streamSourceRef,
+      },
+    });
+  }
+
+  // Seed Multi-Item Invoices (FR-BILL-001..003)
+  const inv12A = await prisma.invoice.findUnique({ where: { invoiceNumber: 'INV-202612-12A-001' } });
+  if (!inv12A) {
+    await prisma.invoice.create({
+      data: {
+        invoiceNumber: 'INV-202612-12A-001',
+        buildingId: building.id,
+        unitId: unit12A,
+        billedUserId: tenantId,
+        billingPeriod: '2026-12',
+        dueDate: new Date('2026-12-31T16:59:59.000Z'),
+        subtotalIdr: 1500000,
+        totalAmountIdr: 1500000,
+        status: InvoiceStatus.ISSUED,
+        notes: 'Tagihan bulanan IPL & utilitas Unit 12A periode Desember 2026',
+        items: {
+          create: [
+            { itemType: 'IPL', description: 'Iuran Pengelolaan Lingkungan (IPL) Desember 2026', quantity: 1, unitPriceIdr: 1250000, amountIdr: 1250000 },
+            { itemType: 'UTILITY', description: 'Pemakaian Air & Kebersihan Area Bersama', quantity: 1, unitPriceIdr: 250000, amountIdr: 250000 },
+          ],
+        },
+      },
+    });
+  }
+
+  const inv12B = await prisma.invoice.findUnique({ where: { invoiceNumber: 'INV-202612-12B-001' } });
+  if (!inv12B) {
+    await prisma.invoice.create({
+      data: {
+        invoiceNumber: 'INV-202612-12B-001',
+        buildingId: building.id,
+        unitId: unit12B,
+        billedUserId: ownerId,
+        billingPeriod: '2026-12',
+        dueDate: new Date('2026-12-31T16:59:59.000Z'),
+        subtotalIdr: 1250000,
+        totalAmountIdr: 1250000,
+        status: InvoiceStatus.ISSUED,
+        notes: 'Tagihan bulanan IPL Unit 12B periode Desember 2026',
+        items: {
+          create: [
+            { itemType: 'IPL', description: 'Iuran Pengelolaan Lingkungan (IPL) Desember 2026', quantity: 1, unitPriceIdr: 1250000, amountIdr: 1250000 },
+          ],
+        },
+      },
+    });
+  }
+
+  // 10. Initial Append-Only Audit Log Entry
   const auditCount = await prisma.auditLog.count();
   if (auditCount === 0) {
     await prisma.auditLog.create({

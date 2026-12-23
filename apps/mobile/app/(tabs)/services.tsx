@@ -14,7 +14,44 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { mobileApiRequest } from '../../src/lib/api';
 
-type ServiceTab = 'packages' | 'maintenance' | 'visitors' | 'facilities' | 'inbox' | 'emergency';
+type ServiceTab =
+  | 'packages'
+  | 'maintenance'
+  | 'visitors'
+  | 'facilities'
+  | 'cctv'
+  | 'billing'
+  | 'inbox'
+  | 'emergency';
+
+interface MobileCameraItem {
+  id: string;
+  cameraCode: string;
+  cameraName: string;
+  privacyZone: string;
+  canWatchStream: boolean;
+}
+
+interface MobileCameraSession {
+  cameraCode: string;
+  cameraName: string;
+  overlayLabel: string;
+  integrationMode: string;
+  isLiveStream: boolean;
+  streamUrl: string;
+  expiresInSeconds: number;
+}
+
+interface MobileInvoiceItem {
+  id: string;
+  invoiceNumber: string;
+  billingPeriod: string;
+  totalAmountIdr: number;
+  paidAmountIdr: number;
+  remainingAmountIdr: number;
+  status: string;
+  items: Array<{ id: string; description: string; amountIdr: number }>;
+}
 
 interface ResidentUnitRel {
   unit: {
@@ -125,6 +162,12 @@ export default function ServicesTabScreen() {
 
   const [facilities, setFacilities] = useState<FacilityItem[]>([]);
   const [bookings, setBookings] = useState<BookingItem[]>([]);
+  const [cameras, setCameras] = useState<MobileCameraItem[]>([]);
+  const [commonCameras, setCommonCameras] = useState<Array<{ id: string; cameraCode: string; cameraName: string }>>([]);
+  const [cameraSession, setCameraSession] = useState<MobileCameraSession | null>(null);
+  const [footageReason, setFootageReason] = useState('');
+  const [invoices, setInvoices] = useState<MobileInvoiceItem[]>([]);
+  const [checkoutInfo, setCheckoutInfo] = useState<{ providerReference: string; virtualAccountNumber?: string; amountIdr: number } | null>(null);
 
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
@@ -146,7 +189,7 @@ export default function ServicesTabScreen() {
 
   const loadAll = useCallback(async () => {
     try {
-      const [uRes, pkgRes, tktRes, visRes, facRes, bkRes, annRes, notRes, cfgRes, apRes] =
+      const [uRes, pkgRes, tktRes, visRes, facRes, bkRes, annRes, notRes, cfgRes, apRes, camRes, comCamRes, invRes] =
         await Promise.all([
           mobileApiRequest<ResidentUnitRel[]>('/resident/units').catch(() => []),
           mobileApiRequest<PackageItem[]>('/packages').catch(() => []),
@@ -163,6 +206,11 @@ export default function ServicesTabScreen() {
             (): AppConfigEmergency => ({}),
           ),
           mobileApiRequest<AccessPointLite[]>('/access/points').catch(() => []),
+          mobileApiRequest<MobileCameraItem[]>('/cctv/cameras').catch(() => []),
+          mobileApiRequest<Array<{ id: string; cameraCode: string; cameraName: string }>>(
+            '/cctv/cameras/requestable-common',
+          ).catch(() => []),
+          mobileApiRequest<MobileInvoiceItem[]>('/billing/invoices').catch(() => []),
         ]);
 
       if (uRes.length > 0 && !selectedUnitId) {
@@ -177,6 +225,9 @@ export default function ServicesTabScreen() {
       setNotifications(notRes.items);
       setUnreadCount(notRes.unreadCount);
       setAccessPoints(apRes);
+      setCameras(camRes);
+      setCommonCameras(comCamRes);
+      setInvoices(invRes);
       if (cfgRes.emergency) setEmergencyConfig(cfgRes.emergency);
     } finally {
       setLoading(false);
@@ -347,11 +398,74 @@ export default function ServicesTabScreen() {
     }
   }
 
+  async function handleOpenCameraSession(cameraId: string) {
+    setBusy(true);
+    try {
+      const session = await mobileApiRequest<MobileCameraSession>(`/cctv/cameras/${cameraId}/session`, {
+        method: 'POST',
+        body: '{}',
+      });
+      setCameraSession(session);
+    } catch (err) {
+      Alert.alert('Akses CCTV Dibatasi', err instanceof Error ? err.message : 'Tidak diizinkan.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRequestCommonFootage() {
+    const targetCam = commonCameras[0];
+    if (!targetCam || footageReason.trim().length < 10) {
+      Alert.alert('Validasi', 'Alasan permintaan rekaman minimal 10 karakter.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const now = Date.now();
+      await mobileApiRequest('/cctv/footage-requests', {
+        method: 'POST',
+        body: JSON.stringify({
+          cameraId: targetCam.id,
+          rangeStartsAtUtc: new Date(now - 3600_000).toISOString(),
+          rangeEndsAtUtc: new Date(now).toISOString(),
+          reason: footageReason.trim(),
+        }),
+      });
+      setFootageReason('');
+      Alert.alert('Permintaan Terkirim', 'Permintaan rekaman area umum dikirim untuk peninjauan Building Manager.');
+    } catch (err) {
+      Alert.alert('Gagal', err instanceof Error ? err.message : 'Gagal mengirim permintaan.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleInitiateSandboxPay(invoiceId: string) {
+    setBusy(true);
+    try {
+      const res = await mobileApiRequest<{
+        checkout: { providerReference: string; virtualAccountNumber?: string; amountIdr: number };
+      }>(`/billing/invoices/${invoiceId}/checkout`, {
+        method: 'POST',
+        body: JSON.stringify({ method: 'VIRTUAL_ACCOUNT_SANDBOX' }),
+      });
+      setCheckoutInfo(res.checkout);
+      Alert.alert('VA Sandbox Terbit', `Virtual Account Sandbox: ${res.checkout.virtualAccountNumber ?? res.checkout.providerReference}`);
+      await loadAll();
+    } catch (err) {
+      Alert.alert('Gagal Pembayaran', err instanceof Error ? err.message : 'Terjadi kesalahan.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const tabs: Array<{ id: ServiceTab; label: string }> = [
     { id: 'packages', label: 'Paket' },
     { id: 'maintenance', label: 'Maintenance' },
     { id: 'visitors', label: 'Tamu' },
     { id: 'facilities', label: 'Fasilitas' },
+    { id: 'cctv', label: 'CCTV Privat' },
+    { id: 'billing', label: 'Tagihan' },
     { id: 'inbox', label: `Inbox (${unreadCount})` },
     { id: 'emergency', label: 'Darurat' },
   ];
@@ -546,6 +660,115 @@ export default function ServicesTabScreen() {
                     )}
                   </View>
                 ))}
+              </View>
+            )}
+
+            {tab === 'cctv' && (
+              <View style={styles.section}>
+                <View style={styles.dangerBox}>
+                  <Text style={styles.dangerTitle}>Protected Demo Mode (FR-CCTV-004..008)</Text>
+                  <Text style={styles.dangerBody}>
+                    Anda hanya dapat melihat kamera privat unit aktif Anda. CCTV area umum terbatas memerlukan persetujuan Permintaan Rekaman. Semua pemutaran bertanda DEMO FOOTAGE (bukan live stream).
+                  </Text>
+                </View>
+
+                {cameraSession && (
+                  <View style={styles.highlightBox}>
+                    <Text style={styles.dangerTitle}>{cameraSession.overlayLabel}</Text>
+                    <Text style={styles.cardTitle}>
+                      {cameraSession.cameraCode} — {cameraSession.cameraName}
+                    </Text>
+                    <Text style={styles.meta}>
+                      Mode: {cameraSession.integrationMode} · Signed URL TTL {cameraSession.expiresInSeconds}s
+                    </Text>
+                    <Text numberOfLines={2} style={styles.monoToken}>
+                      {cameraSession.streamUrl}
+                    </Text>
+                  </View>
+                )}
+
+                {cameras.length === 0 ? (
+                  <Text style={styles.meta}>Tidak ada kamera privat yang dapat diakses pada unit Anda.</Text>
+                ) : (
+                  cameras.map((cam) => (
+                    <View key={cam.id} style={styles.card}>
+                      <View style={styles.rowBetween}>
+                        <Text style={styles.cardTitle}>{cam.cameraName}</Text>
+                        <Text style={styles.badge}>DEMO FOOTAGE</Text>
+                      </View>
+                      <Text style={styles.meta}>
+                        {cam.cameraCode} · Zona: {cam.privacyZone}
+                      </Text>
+                      <Pressable
+                        disabled={busy}
+                        onPress={() => void handleOpenCameraSession(cam.id)}
+                        style={styles.primaryBtn}
+                      >
+                        <Text style={styles.primaryBtnText}>Buka Sesi Signed Demo Footage</Text>
+                      </Pressable>
+                    </View>
+                  ))
+                )}
+
+                <View style={styles.card}>
+                  <Text style={styles.cardTitle}>Ajukan Permintaan Rekaman Area Umum</Text>
+                  <TextInput
+                    style={[styles.input, { height: 70, textAlignVertical: 'top' }]}
+                    multiline
+                    value={footageReason}
+                    onChangeText={setFootageReason}
+                    placeholder="Jelaskan alasan/insiden (minimal 10 karakter)..."
+                  />
+                  <Pressable disabled={busy} onPress={() => void handleRequestCommonFootage()} style={styles.primaryBtn}>
+                    <Text style={styles.primaryBtnText}>Kirim Permintaan Rekaman</Text>
+                  </Pressable>
+                </View>
+              </View>
+            )}
+
+            {tab === 'billing' && (
+              <View style={styles.section}>
+                {checkoutInfo && (
+                  <View style={styles.highlightBox}>
+                    <Text style={styles.cardTitle}>Virtual Account Sandbox (SIMULATED)</Text>
+                    <Text style={styles.monoToken}>
+                      {checkoutInfo.virtualAccountNumber ?? checkoutInfo.providerReference}
+                    </Text>
+                    <Text style={styles.meta}>
+                      Ref: {checkoutInfo.providerReference} · Nominal Rp {checkoutInfo.amountIdr.toLocaleString('id-ID')}
+                    </Text>
+                  </View>
+                )}
+                {invoices.length === 0 ? (
+                  <Text style={styles.meta}>Belum ada tagihan pada akun Anda.</Text>
+                ) : (
+                  invoices.map((inv) => (
+                    <View key={inv.id} style={styles.card}>
+                      <View style={styles.rowBetween}>
+                        <Text style={styles.cardTitle}>{inv.invoiceNumber}</Text>
+                        <Text style={styles.badge}>{inv.status}</Text>
+                      </View>
+                      <Text style={styles.meta}>
+                        Periode {inv.billingPeriod} · Sisa Rp {inv.remainingAmountIdr.toLocaleString('id-ID')} / Total Rp{' '}
+                        {inv.totalAmountIdr.toLocaleString('id-ID')}
+                      </Text>
+                      {inv.items.map((it) => (
+                        <Text key={it.id} style={styles.body}>
+                          • {it.description}: Rp {it.amountIdr.toLocaleString('id-ID')}
+                        </Text>
+                      ))}
+                      {inv.remainingAmountIdr > 0 && (
+                        <Pressable
+                          disabled={busy}
+                          onPress={() => void handleInitiateSandboxPay(inv.id)}
+                          style={styles.primaryBtn}
+                        >
+                          <Text style={styles.primaryBtnText}>Bayar via Sandbox VA</Text>
+                        </Pressable>
+                      )}
+                    </View>
+                  ))
+                )}
               </View>
             )}
 

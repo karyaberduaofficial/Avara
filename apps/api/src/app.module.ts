@@ -10,6 +10,8 @@ import { StorageModule } from './common/storage/storage.module';
 import { AccessModule } from './modules/access/access.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { BillingModule } from './modules/billing/billing.module';
+import { CctvModule } from './modules/cctv/cctv.module';
 import { FacilitiesModule } from './modules/facilities/facilities.module';
 import { IncidentsModule } from './modules/incidents/incidents.module';
 import { IotModule } from './modules/iot/iot.module';
@@ -43,6 +45,8 @@ import { VisitorsModule } from './modules/visitors/visitors.module';
     VisitorsModule,
     FacilitiesModule,
     IncidentsModule,
+    CctvModule,
+    BillingModule,
   ],
   providers: [
     { provide: APP_INTERCEPTOR, useClass: EnvelopeInterceptor },

@@ -28,6 +28,7 @@ const envSchema = z.object({
   MINIO_BUCKET_MAINTENANCE: z.string().default('avara-maintenance'),
   MINIO_BUCKET_CCTV_DEMO: z.string().default('avara-cctv-demo'),
   SIGNED_URL_TTL_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
+  BILLING_WEBHOOK_HMAC_SECRET: z.string().min(16),
   CORS_ALLOWED_ORIGINS: z.string().default(''),
 });
 

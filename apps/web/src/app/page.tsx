@@ -7,6 +7,8 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { AccessControlPanel } from '@/components/access-control-panel';
 import { AppShell, type CurrentStaffUser } from '@/components/app-shell';
+import { BillingPanel } from '@/components/billing-panel';
+import { CctvPanel } from '@/components/cctv-panel';
 import { CommsEmergencyPanel } from '@/components/comms-emergency-panel';
 import { FacilitiesPanel } from '@/components/facilities-panel';
 import { IotDevicesPanel } from '@/components/iot-devices-panel';
@@ -210,6 +212,10 @@ export default function DashboardPage() {
         <FacilitiesPanel user={user} />
       ) : activeSection === 'comms' ? (
         <CommsEmergencyPanel user={user} />
+      ) : activeSection === 'cctv' ? (
+        <CctvPanel user={user} />
+      ) : activeSection === 'billing' ? (
+        <BillingPanel user={user} />
       ) : (
         overviewQuery.data && (
         <div className="space-y-6">
