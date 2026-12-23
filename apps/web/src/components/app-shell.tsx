@@ -12,11 +12,13 @@ import {
   LayoutDashboard,
   LogOut,
   Megaphone,
+  Menu,
   Package,
   Search,
   ShieldAlert,
   Users,
   WifiOff,
+  X,
 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { CommandPalette, type CommandItem } from './command-palette';
@@ -70,6 +72,7 @@ export function AppShell({
   children: ReactNode;
 }) {
   const [cmdOpen, setCmdOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
 
   useEffect(() => {
@@ -195,9 +198,18 @@ export function AppShell({
           </div>
         )}
 
-        <header className="flex items-center justify-between border-b border-avara-border bg-white px-6 py-3.5">
-          <div>
-            <h1 className="text-base font-semibold text-avara-navy">
+        <header className="flex items-center justify-between gap-3 border-b border-avara-border bg-white px-4 py-3.5 sm:px-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              aria-label="Buka menu navigasi"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-avara-border text-avara-navy hover:bg-avara-subtle lg:hidden"
+            >
+              <Menu className="h-5 w-5" aria-hidden="true" />
+            </button>
+            <div className="min-w-0">
+              <h1 className="truncate text-sm font-semibold text-avara-navy sm:text-base">
               {activeSection === 'audit'
                 ? 'Append-Only Audit Logs'
                 : activeSection === 'units'
@@ -222,9 +234,10 @@ export function AppShell({
                                     ? 'Billing, Invoices & Verified Webhook Logs'
                                     : 'Operations Overview'}
             </h1>
-            <p className="text-xs text-gray-500">
+            <p className="truncate text-xs text-gray-500">
               Zona waktu properti: Asia/Jakarta (WIB) · Backend RBAC Enforcement Aktif
             </p>
+            </div>
           </div>
 
           <div className="flex items-center gap-3">
@@ -243,8 +256,76 @@ export function AppShell({
           </div>
         </header>
 
-        <main className="flex-1 p-6">{children}</main>
+        <main className="flex-1 p-4 sm:p-6">{children}</main>
       </div>
+
+      {/* Responsive Mobile & Tablet Navigation Drawer (375px & 768px) */}
+      {mobileNavOpen && (
+        <div
+          className="fixed inset-0 z-50 flex bg-black/40 lg:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Menu Navigasi AVARA"
+          onClick={() => setMobileNavOpen(false)}
+        >
+          <aside
+            className="flex h-full w-72 max-w-[85vw] flex-col bg-avara-navy text-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
+              <div>
+                <div className="text-[11px] font-semibold tracking-widest text-[#E6D6B3]">
+                  AVARA MANAGEMENT
+                </div>
+                <div className="text-sm font-semibold text-white">AVARA Residence</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileNavOpen(false)}
+                aria-label="Tutup menu navigasi"
+                className="rounded-lg p-2 text-slate-200 hover:bg-white/10"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <nav className="flex-1 space-y-1 overflow-y-auto p-3">
+              {visibleNav.map((item) => {
+                const Icon = item.icon;
+                const isActive = activeSection === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    disabled={!item.implemented}
+                    onClick={() => {
+                      onSelectSection(item.id);
+                      setMobileNavOpen(false);
+                    }}
+                    className={`flex min-h-[44px] w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm ${
+                      isActive ? 'bg-white/15 font-semibold text-white' : 'text-slate-200 hover:bg-white/10'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4" aria-hidden="true" />
+                    {item.label}
+                  </button>
+                );
+              })}
+            </nav>
+            <div className="border-t border-white/10 p-4">
+              <div className="truncate text-xs font-medium">{user.fullName}</div>
+              <button
+                type="button"
+                disabled={loggingOut}
+                onClick={onLogout}
+                className="mt-2 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs font-medium text-white"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                Keluar (Revoke Sesi)
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
 
       <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} items={commandItems} />
     </div>

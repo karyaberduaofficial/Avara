@@ -8,6 +8,11 @@ import {
   sha256Hex,
   verifyPassword,
 } from '../../common/crypto/crypto.util';
+import {
+  buildOtpAuthUri,
+  generateTotpBase32Seed,
+  verifyTotpCode,
+} from '../../common/crypto/totp.util';
 import type { AuthenticatedUser } from '../../common/decorators/auth.decorators';
 import { AvaraException } from '../../common/exceptions/avara.exception';
 import type { AccessTokenPayload } from '../../common/guards/jwt-auth.guard';
@@ -407,6 +412,7 @@ export class AuthService {
         fullName: true,
         phone: true,
         accountStatus: true,
+        mfaEnabled: true,
         lastLoginAt: true,
         notificationPrefs: true,
         unitRelationships: {
@@ -431,5 +437,121 @@ export class AuthService {
       roles: user.roles,
       permissions: user.permissions,
     };
+  }
+
+  /**
+   * FR-AUTH-006: TOTP MFA Setup, Activation, Step-Up Verification, and Disablement.
+   */
+  async setupMfa(user: AuthenticatedUser, ctx: RequestContextMeta) {
+    const seed = generateTotpBase32Seed(20);
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { mfaTotpSeed: seed, mfaEnabled: false },
+    });
+
+    await this.audit.record({
+      actorId: user.id,
+      action: 'AUTH_MFA_SETUP_INITIATED',
+      resourceType: 'USER',
+      resourceId: user.id,
+      result: AuditResult.SUCCESS,
+      ipAddress: ctx.ipAddress,
+      requestId: ctx.requestId,
+    });
+
+    return {
+      mfaEnabled: false,
+      base32Seed: seed,
+      otpAuthUri: buildOtpAuthUri(user.email, seed),
+    };
+  }
+
+  async enableMfa(user: AuthenticatedUser, code: string, ctx: RequestContextMeta) {
+    const record = await this.prisma.user.findUnique({
+      where: { id: user.id },
+      select: { id: true, mfaTotpSeed: true },
+    });
+    if (!record?.mfaTotpSeed) {
+      throw new AvaraException(
+        'VALIDATION_ERROR',
+        'Inisiasi setup MFA terlebih dahulu melalui /auth/mfa/setup.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    if (!verifyTotpCode(record.mfaTotpSeed, code)) {
+      await this.audit.record({
+        actorId: user.id,
+        action: 'AUTH_MFA_ENABLE_FAILED',
+        resourceType: 'USER',
+        resourceId: user.id,
+        result: AuditResult.FAILURE,
+        ipAddress: ctx.ipAddress,
+        requestId: ctx.requestId,
+      });
+      throw new AvaraException('UNAUTHORIZED', 'Kode TOTP 6 digit tidak valid.', HttpStatus.UNAUTHORIZED);
+    }
+
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { mfaEnabled: true },
+    });
+
+    await this.audit.record({
+      actorId: user.id,
+      action: 'AUTH_MFA_ENABLED',
+      resourceType: 'USER',
+      resourceId: user.id,
+      result: AuditResult.SUCCESS,
+      ipAddress: ctx.ipAddress,
+      requestId: ctx.requestId,
+    });
+
+    return { mfaEnabled: true };
+  }
+
+  async verifyMfaCode(user: AuthenticatedUser, code: string, ctx: RequestContextMeta) {
+    const record = await this.prisma.user.findUnique({
+      where: { id: user.id },
+      select: { id: true, mfaEnabled: true, mfaTotpSeed: true },
+    });
+    if (!record?.mfaEnabled || !record.mfaTotpSeed) {
+      throw new AvaraException('VALIDATION_ERROR', 'MFA belum diaktifkan pada akun ini.', HttpStatus.BAD_REQUEST);
+    }
+
+    const ok = verifyTotpCode(record.mfaTotpSeed, code);
+    await this.audit.record({
+      actorId: user.id,
+      action: ok ? 'AUTH_MFA_VERIFIED' : 'AUTH_MFA_FAILED',
+      resourceType: 'USER',
+      resourceId: user.id,
+      result: ok ? AuditResult.SUCCESS : AuditResult.FAILURE,
+      ipAddress: ctx.ipAddress,
+      requestId: ctx.requestId,
+    });
+
+    if (!ok) {
+      throw new AvaraException('UNAUTHORIZED', 'Kode MFA TOTP tidak valid.', HttpStatus.UNAUTHORIZED);
+    }
+
+    return { verified: true, verifiedAtUtc: new Date().toISOString() };
+  }
+
+  async disableMfa(user: AuthenticatedUser, code: string, ctx: RequestContextMeta) {
+    await this.verifyMfaCode(user, code, ctx);
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { mfaEnabled: false, mfaTotpSeed: null },
+    });
+    await this.audit.record({
+      actorId: user.id,
+      action: 'AUTH_MFA_DISABLED',
+      resourceType: 'USER',
+      resourceId: user.id,
+      result: AuditResult.SUCCESS,
+      ipAddress: ctx.ipAddress,
+      requestId: ctx.requestId,
+    });
+    return { mfaEnabled: false };
   }
 }

@@ -278,6 +278,8 @@ model User {
   passwordHash        String        @map("password_hash")
   fullName            String        @map("full_name")
   accountStatus       AccountStatus @default(ACTIVE) @map("account_status")
+  mfaEnabled          Boolean       @default(false) @map("mfa_enabled")
+  mfaTotpSeed         String?       @map("mfa_totp_seed")
   lastLoginAt         DateTime?     @map("last_login_at") @db.Timestamptz(6)
   notificationPrefs   Json          @default("{\"lockScreenHideSensitive\":true,\"announcements\":true,\"packages\":true,\"maintenance\":true}") @map("notification_prefs")
   createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)

@@ -53,6 +53,8 @@ export default function ProfileTabScreen() {
   const [hideLockScreenPii, setHideLockScreenPii] = useState(true);
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteName, setInviteName] = useState('');
+  const [deactivateOpen, setDeactivateOpen] = useState(false);
+  const [deactivatePassword, setDeactivatePassword] = useState('');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
 
@@ -145,11 +147,29 @@ export default function ProfileTabScreen() {
     }
   };
 
-  const handleAccountDeletionInfo = () => {
-    Alert.alert(
-      'Permintaan Penonaktifan / Hapus Akun',
-      'Pengajuan penonaktifan atau penghapusan akun penghuni diproses melalui verifikasi Building Management agar hak akses unit dan tagihan diselesaikan secara aman.',
-    );
+  const deactivateMut = useMutation({
+    mutationFn: () =>
+      mobileApiRequest('/resident/account/deactivate', {
+        method: 'POST',
+        body: JSON.stringify({
+          password: deactivatePassword,
+          reason: 'Self-deactivation requested via AVARA Living',
+        }),
+      }),
+    onSuccess: async () => {
+      setDeactivatePassword('');
+      setDeactivateOpen(false);
+      Alert.alert(
+        'Akun Dinonaktifkan',
+        'Akun Anda telah dinonaktifkan dan seluruh sesi serta kredensial akses telah dicabut secara instan.',
+      );
+      await logout();
+    },
+    onError: (err: Error) => Alert.alert('Gagal Menutup Akun', err.message),
+  });
+
+  const handleAccountDeletionToggle = () => {
+    setDeactivateOpen((prev) => !prev);
   };
 
   return (
@@ -281,11 +301,40 @@ export default function ProfileTabScreen() {
 
         <Pressable
           accessibilityRole="button"
-          onPress={handleAccountDeletionInfo}
+          onPress={handleAccountDeletionToggle}
           style={styles.secondaryBtn}
         >
-          <Text style={styles.secondaryBtnText}>Ajukan Penonaktifan / Hapus Akun</Text>
+          <Text style={styles.secondaryBtnText}>
+            {deactivateOpen ? 'Batal Penonaktifan Akun' : 'Ajukan Penonaktifan / Hapus Akun'}
+          </Text>
         </Pressable>
+
+        {deactivateOpen ? (
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>Konfirmasi Penonaktifan Akun</Text>
+            <Text style={styles.meta}>
+              Menonaktifkan akun akan mencabut seluruh sesi aktif, kredensial akses pintu, dan token QR secara permanen hingga diaktifkan kembali oleh Building Management.
+            </Text>
+            <TextInput
+              style={styles.input}
+              secureTextEntry
+              placeholder="Masukkan kata sandi Anda untuk konfirmasi"
+              placeholderTextColor={colors.neutral.textMuted}
+              value={deactivatePassword}
+              onChangeText={setDeactivatePassword}
+            />
+            <Pressable
+              accessibilityRole="button"
+              disabled={deactivateMut.isPending || deactivatePassword.length < 8}
+              onPress={() => deactivateMut.mutate()}
+              style={[styles.dangerBtn, deactivatePassword.length < 8 && { opacity: 0.5 }]}
+            >
+              <Text style={styles.dangerBtnText}>
+                {deactivateMut.isPending ? 'Memproses...' : 'Konfirmasi Nonaktifkan Akun'}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
 
         <Pressable
           accessibilityRole="button"

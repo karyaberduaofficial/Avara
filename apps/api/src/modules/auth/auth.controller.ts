@@ -22,6 +22,10 @@ const resetSchema = z.object({
   newPassword: z.string().min(10, 'Password baru minimal 10 karakter').max(128),
 });
 
+const mfaCodeSchema = z.object({
+  code: z.string().regex(/^\d{6}$/, 'Kode MFA wajib 6 digit angka'),
+});
+
 @ApiTags('Authentication')
 @Controller('auth')
 export class AuthController {
@@ -117,6 +121,61 @@ export class AuthController {
   @Get('me')
   async me(@CurrentUser() user: AuthenticatedUser) {
     return this.authService.getMe(user);
+  }
+
+  @ApiBearerAuth()
+  @Post('mfa/setup')
+  @HttpCode(HttpStatus.OK)
+  async setupMfa(
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req: FastifyRequest & { avaraRequestId?: string },
+  ) {
+    return this.authService.setupMfa(user, { ipAddress: req.ip, requestId: req.avaraRequestId });
+  }
+
+  @ApiBearerAuth()
+  @Post('mfa/enable')
+  @HttpCode(HttpStatus.OK)
+  async enableMfa(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: unknown,
+    @Req() req: FastifyRequest & { avaraRequestId?: string },
+  ) {
+    const parsed = parseOrThrow(mfaCodeSchema, body);
+    return this.authService.enableMfa(user, parsed.code, {
+      ipAddress: req.ip,
+      requestId: req.avaraRequestId,
+    });
+  }
+
+  @ApiBearerAuth()
+  @Post('mfa/verify')
+  @HttpCode(HttpStatus.OK)
+  async verifyMfa(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: unknown,
+    @Req() req: FastifyRequest & { avaraRequestId?: string },
+  ) {
+    const parsed = parseOrThrow(mfaCodeSchema, body);
+    return this.authService.verifyMfaCode(user, parsed.code, {
+      ipAddress: req.ip,
+      requestId: req.avaraRequestId,
+    });
+  }
+
+  @ApiBearerAuth()
+  @Post('mfa/disable')
+  @HttpCode(HttpStatus.OK)
+  async disableMfa(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: unknown,
+    @Req() req: FastifyRequest & { avaraRequestId?: string },
+  ) {
+    const parsed = parseOrThrow(mfaCodeSchema, body);
+    return this.authService.disableMfa(user, parsed.code, {
+      ipAddress: req.ip,
+      requestId: req.avaraRequestId,
+    });
   }
 
   private setAuthCookies(reply: FastifyReply, accessToken: string, refreshToken: string) {

@@ -1,6 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { AuditResult, Prisma } from '@prisma/client';
+import { AccountStatus, AuditResult, CredentialStatus, Prisma } from '@prisma/client';
 import type { UpdateProfileInput } from '@avara/shared-types';
+import { verifyPassword } from '../../common/crypto/crypto.util';
 import type { AuthenticatedUser } from '../../common/decorators/auth.decorators';
 import { AvaraException } from '../../common/exceptions/avara.exception';
 import { PrismaService } from '../../common/prisma/prisma.service';
@@ -170,5 +171,67 @@ export class ResidentsService {
         relationshipType: r.relationshipType,
       })),
     }));
+  }
+
+  /**
+   * App Store Guideline 5.1.1(v) & Google Play Data Deletion Compliance:
+   * Allows resident/user to self-deactivate account after password confirmation,
+   * immediately revoking all active sessions, access credentials, and dynamic QR tokens.
+   */
+  async deactivateOwnAccount(
+    user: AuthenticatedUser,
+    password: string,
+    reason: string | undefined,
+    meta: { ipAddress?: string; requestId?: string },
+  ) {
+    const record = await this.prisma.user.findUnique({
+      where: { id: user.id },
+      select: { id: true, passwordHash: true, accountStatus: true },
+    });
+    if (!record) {
+      throw new AvaraException('NOT_FOUND', 'Akun tidak ditemukan.', HttpStatus.NOT_FOUND);
+    }
+
+    const ok = await verifyPassword(record.passwordHash, password);
+    if (!ok) {
+      throw new AvaraException(
+        'UNAUTHORIZED',
+        'Kata sandi konfirmasi tidak valid. Penonaktifan akun dibatalkan.',
+        HttpStatus.UNAUTHORIZED,
+      );
+    }
+
+    const now = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: user.id },
+        data: { accountStatus: AccountStatus.INACTIVE },
+      });
+      await tx.session.updateMany({
+        where: { userId: user.id, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      await tx.accessCredential.updateMany({
+        where: { userId: user.id, status: CredentialStatus.ACTIVE },
+        data: { status: CredentialStatus.REVOKED, revokedAt: now, revokeReason: 'ACCOUNT_SELF_DEACTIVATED' },
+      });
+      await tx.qrToken.updateMany({
+        where: { issuedByUserId: user.id, revokedAt: null },
+        data: { revokedAt: now },
+      });
+    });
+
+    await this.audit.record({
+      actorId: user.id,
+      action: 'ACCOUNT_SELF_DEACTIVATED',
+      resourceType: 'USER',
+      resourceId: user.id,
+      result: AuditResult.SUCCESS,
+      ipAddress: meta.ipAddress,
+      requestId: meta.requestId,
+      metadata: { reason: reason ?? 'Requested by user via AVARA Living' },
+    });
+
+    return { deactivated: true, accountStatus: AccountStatus.INACTIVE };
   }
 }
