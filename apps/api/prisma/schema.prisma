@@ -161,6 +161,80 @@ enum SceneKey {
   WELCOME_HOME
 }
 
+enum MaintenanceTicketStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  ASSIGNED
+  IN_PROGRESS
+  WAITING_PART
+  RESOLVED
+  CLOSED
+  REJECTED
+  CANCELLED
+}
+
+enum TicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum AttachmentStage {
+  INITIAL
+  BEFORE_WORK
+  AFTER_WORK
+  GENERAL
+}
+
+enum PackageStatus {
+  RECEIVED
+  NOTIFIED
+  READY_FOR_PICKUP
+  PICKED_UP
+  RETURNED
+  CANCELLED
+}
+
+enum VisitorType {
+  GUEST
+  FAMILY_VISITOR
+  HOUSEKEEPING
+  MAINTENANCE
+  DELIVERY
+}
+
+enum VisitorInvitationStatus {
+  ACTIVE
+  USED
+  EXPIRED
+  CANCELLED
+  REJECTED
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  REJECTED
+  CANCELLED
+  COMPLETED
+  NO_SHOW
+}
+
+enum IncidentStatus {
+  REPORTED
+  ACKNOWLEDGED
+  DISPATCHED
+  RESOLVED
+  CLOSED
+}
+
+enum AnnouncementPriority {
+  NORMAL
+  IMPORTANT
+  EMERGENCY
+}
+
 // =============================================================================
 // 1. IDENTITY, RBAC & SESSIONS
 // =============================================================================
@@ -191,6 +265,27 @@ model User {
   emergencyEvents     EmergencyAccessEvent[]
   deviceCommands      DeviceCommand[]
   auditLogs           AuditLog[]
+  reportedTickets     MaintenanceTicket[]     @relation("TicketReporter")
+  closedTickets       MaintenanceTicket[]     @relation("TicketCloser")
+  assignedWorkOrders  WorkOrder[]             @relation("WorkOrderTechnician")
+  issuedWorkOrders    WorkOrder[]             @relation("WorkOrderAssigner")
+  maintenanceUpdates  MaintenanceUpdate[]
+  maintenanceAttachs  MaintenanceAttachment[]
+  maintenanceRecords  MaintenanceRecord[]
+  packagesRecipient   PackageItem[]           @relation("PackageRecipient")
+  packagesLoggedBy    PackageItem[]           @relation("PackageReceiverStaff")
+  packagesHandedOver  PackageItem[]           @relation("PackageHandoverStaff")
+  packagesPickedUpBy  PackageItem[]           @relation("PackagePickupActor")
+  packagePickupTokens PackagePickupToken[]
+  packageEvents       PackageEvent[]
+  visitorInvitations  VisitorInvitation[]
+  visitorEvents       VisitorEvent[]
+  facilityBookings    FacilityBooking[]       @relation("BookingCreator")
+  bookingsReviewed    FacilityBooking[]       @relation("BookingReviewer")
+  announcements       Announcement[]
+  notifications       Notification[]
+  incidentsReported   Incident[]              @relation("IncidentReporter")
+  incidentsAssigned   Incident[]              @relation("IncidentAssignee")
 
   @@index([accountStatus])
   @@map("users")
@@ -297,8 +392,14 @@ model Building {
   floors    Floor[]
   units     Unit[]
   areas     Area[]
-  devices   Device[]
+  devices      Device[]
   accessPoints AccessPoint[]
+  maintenanceTickets MaintenanceTicket[]
+  packages     PackageItem[]
+  visitorInvitations VisitorInvitation[]
+  facilities   Facility[]
+  announcements Announcement[]
+  incidents    Incident[]
 
   @@map("buildings")
 }
@@ -332,8 +433,11 @@ model Area {
 
   building   Building @relation(fields: [buildingId], references: [id], onDelete: Cascade)
   floor      Floor?   @relation(fields: [floorId], references: [id], onDelete: SetNull)
-  devices    Device[]
+  devices      Device[]
   accessPoints AccessPoint[]
+  maintenanceTickets MaintenanceTicket[]
+  facilities   Facility[]
+  incidents    Incident[]
 
   @@unique([buildingId, code])
   @@index([floorId])
@@ -361,7 +465,12 @@ model Unit {
   devices       Device[]
   accessPoints  AccessPoint[]
   accessCredentials AccessCredential[]
-  scenes        Scene[]
+  scenes            Scene[]
+  maintenanceTickets MaintenanceTicket[]
+  packages          PackageItem[]
+  visitorInvitations VisitorInvitation[]
+  facilityBookings  FacilityBooking[]
+  incidents         Incident[]
 
   @@unique([buildingId, unitCode])
   @@index([floorId])
@@ -459,6 +568,8 @@ model Device {
   states           DeviceState[]
   commands         DeviceCommand[]
   sceneActions     SceneAction[]
+  maintenanceTickets MaintenanceTicket[]
+  maintenanceRecords MaintenanceRecord[]
 
   @@index([buildingId, category])
   @@index([unitId])
@@ -486,8 +597,9 @@ model AccessPoint {
   device        Device                 @relation(fields: [deviceId], references: [id], onDelete: Restrict)
   credentials   AccessCredential[]
   qrTokens      QrToken[]
-  accessEvents  AccessEvent[]
+  accessEvents    AccessEvent[]
   emergencyEvents EmergencyAccessEvent[]
+  visitorEvents   VisitorEvent[]
 
   @@index([unitId])
   @@index([areaId])
@@ -686,4 +798,371 @@ model AuditLog {
   @@index([action, occurredAt(sort: Desc)])
   @@index([resourceType, resourceId])
   @@map("audit_logs")
+}
+
+// =============================================================================
+// 5. BUILDING SERVICES (FASE 5: MAINTENANCE, PACKAGES, VISITORS, FACILITIES,
+//    ANNOUNCEMENTS, NOTIFICATIONS & EMERGENCY INCIDENTS)
+// =============================================================================
+
+model MaintenanceTicket {
+  id                String                  @id @default(uuid()) @db.Uuid
+  ticketNumber      String                  @unique @map("ticket_number")
+  buildingId        String                  @map("building_id") @db.Uuid
+  unitId            String?                 @map("unit_id") @db.Uuid
+  areaId            String?                 @map("area_id") @db.Uuid
+  deviceId          String?                 @map("device_id") @db.Uuid
+  reporterUserId    String                  @map("reporter_user_id") @db.Uuid
+  category          String
+  description       String
+  priority          TicketPriority          @default(MEDIUM)
+  status            MaintenanceTicketStatus @default(SUBMITTED)
+  resolutionSummary String?                 @map("resolution_summary")
+  closedByUserId    String?                 @map("closed_by_user_id") @db.Uuid
+  closedAt          DateTime?               @map("closed_at") @db.Timestamptz(6)
+  createdAt         DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  building          Building                @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  unit              Unit?                   @relation(fields: [unitId], references: [id], onDelete: SetNull)
+  area              Area?                   @relation(fields: [areaId], references: [id], onDelete: SetNull)
+  device            Device?                 @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  reporter          User                    @relation("TicketReporter", fields: [reporterUserId], references: [id], onDelete: Restrict)
+  closedBy          User?                   @relation("TicketCloser", fields: [closedByUserId], references: [id], onDelete: SetNull)
+  workOrder         WorkOrder?
+  updates           MaintenanceUpdate[]
+  attachments       MaintenanceAttachment[]
+  records           MaintenanceRecord[]
+
+  @@index([status, createdAt(sort: Desc)])
+  @@index([unitId, createdAt(sort: Desc)])
+  @@index([reporterUserId, createdAt(sort: Desc)])
+  @@index([deviceId])
+  @@map("maintenance_tickets")
+}
+
+model WorkOrder {
+  id                   String    @id @default(uuid()) @db.Uuid
+  ticketId             String    @unique @map("ticket_id") @db.Uuid
+  assignedTechnicianId String    @map("assigned_technician_id") @db.Uuid
+  assignedByUserId     String    @map("assigned_by_user_id") @db.Uuid
+  scheduledAt          DateTime? @map("scheduled_at") @db.Timestamptz(6)
+  startedAt            DateTime? @map("started_at") @db.Timestamptz(6)
+  completedAt          DateTime? @map("completed_at") @db.Timestamptz(6)
+  notes                String?
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  ticket               MaintenanceTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  technician           User              @relation("WorkOrderTechnician", fields: [assignedTechnicianId], references: [id], onDelete: Restrict)
+  assignedBy           User              @relation("WorkOrderAssigner", fields: [assignedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([assignedTechnicianId])
+  @@map("work_orders")
+}
+
+model MaintenanceUpdate {
+  id             String                   @id @default(uuid()) @db.Uuid
+  ticketId       String                   @map("ticket_id") @db.Uuid
+  actorUserId    String                   @map("actor_user_id") @db.Uuid
+  previousStatus MaintenanceTicketStatus? @map("previous_status")
+  nextStatus     MaintenanceTicketStatus  @map("next_status")
+  note           String
+  createdAt      DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  ticket         MaintenanceTicket        @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  actor          User                     @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([ticketId, createdAt(sort: Asc)])
+  @@map("maintenance_updates")
+}
+
+model MaintenanceAttachment {
+  id               String          @id @default(uuid()) @db.Uuid
+  ticketId         String          @map("ticket_id") @db.Uuid
+  uploadedByUserId String          @map("uploaded_by_user_id") @db.Uuid
+  stage            AttachmentStage @default(GENERAL)
+  bucket           String
+  objectPath       String          @map("object_path")
+  fileName         String          @map("file_name")
+  mimeType         String          @map("mime_type")
+  sizeBytes        Int             @map("size_bytes")
+  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  ticket           MaintenanceTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  uploadedBy       User              @relation(fields: [uploadedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([ticketId])
+  @@map("maintenance_attachments")
+}
+
+model MaintenanceRecord {
+  id              String            @id @default(uuid()) @db.Uuid
+  deviceId        String            @map("device_id") @db.Uuid
+  ticketId        String?           @map("ticket_id") @db.Uuid
+  technicianId    String?           @map("technician_id") @db.Uuid
+  failureCategory String            @map("failure_category")
+  summary         String
+  resolvedAt      DateTime          @default(now()) @map("resolved_at") @db.Timestamptz(6)
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  device          Device            @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  ticket          MaintenanceTicket? @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+  technician      User?             @relation(fields: [technicianId], references: [id], onDelete: SetNull)
+
+  @@index([deviceId, resolvedAt(sort: Desc)])
+  @@map("maintenance_records")
+}
+
+model PackageItem {
+  id                String        @id @default(uuid()) @db.Uuid
+  buildingId        String        @map("building_id") @db.Uuid
+  unitId            String        @map("unit_id") @db.Uuid
+  recipientUserId   String?       @map("recipient_user_id") @db.Uuid
+  recipientName     String        @map("recipient_name")
+  courier           String
+  trackingNumber    String?       @map("tracking_number")
+  notes             String?
+  photoBucket       String?       @map("photo_bucket")
+  photoObjectPath   String?       @map("photo_object_path")
+  status            PackageStatus @default(RECEIVED)
+  receivedByUserId  String        @map("received_by_user_id") @db.Uuid
+  receivedAt        DateTime      @default(now()) @map("received_at") @db.Timestamptz(6)
+  handedOverById    String?       @map("handed_over_by_id") @db.Uuid
+  pickedUpById      String?       @map("picked_up_by_id") @db.Uuid
+  pickedUpAt        DateTime?     @map("picked_up_at") @db.Timestamptz(6)
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  building          Building             @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  unit              Unit                 @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  recipientUser     User?                @relation("PackageRecipient", fields: [recipientUserId], references: [id], onDelete: SetNull)
+  receivedBy        User                 @relation("PackageReceiverStaff", fields: [receivedByUserId], references: [id], onDelete: Restrict)
+  handedOverBy      User?                @relation("PackageHandoverStaff", fields: [handedOverById], references: [id], onDelete: SetNull)
+  pickedUpBy        User?                @relation("PackagePickupActor", fields: [pickedUpById], references: [id], onDelete: SetNull)
+  pickupTokens      PackagePickupToken[]
+  events            PackageEvent[]
+
+  @@index([unitId, createdAt(sort: Desc)])
+  @@index([status, receivedAt(sort: Desc)])
+  @@map("packages")
+}
+
+model PackagePickupToken {
+  id              String    @id @default(uuid()) @db.Uuid
+  packageId       String    @map("package_id") @db.Uuid
+  issuedForUserId String    @map("issued_for_user_id") @db.Uuid
+  tokenHash       String    @unique @map("token_hash")
+  expiresAt       DateTime  @map("expires_at") @db.Timestamptz(6)
+  maxUses         Int       @default(1) @map("max_uses")
+  usedCount       Int       @default(0) @map("used_count")
+  revokedAt       DateTime? @map("revoked_at") @db.Timestamptz(6)
+  consumedAt      DateTime? @map("consumed_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  packageItem     PackageItem @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  issuedFor       User        @relation(fields: [issuedForUserId], references: [id], onDelete: Cascade)
+
+  @@index([packageId, revokedAt])
+  @@map("package_pickup_tokens")
+}
+
+model PackageEvent {
+  id          String      @id @default(uuid()) @db.Uuid
+  packageId   String      @map("package_id") @db.Uuid
+  actorUserId String?     @map("actor_user_id") @db.Uuid
+  eventType   String      @map("event_type")
+  note        String?
+  occurredAt  DateTime    @default(now()) @map("occurred_at") @db.Timestamptz(6)
+
+  packageItem PackageItem @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  actor       User?       @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([packageId, occurredAt(sort: Asc)])
+  @@map("package_events")
+}
+
+model VisitorInvitation {
+  id                    String                  @id @default(uuid()) @db.Uuid
+  buildingId            String                  @map("building_id") @db.Uuid
+  unitId                String                  @map("unit_id") @db.Uuid
+  hostUserId            String                  @map("host_user_id") @db.Uuid
+  visitorName           String                  @map("visitor_name")
+  visitorContact        String                  @map("visitor_contact")
+  visitorType           VisitorType             @default(GUEST) @map("visitor_type")
+  allowedAccessPointIds String[]                @map("allowed_access_point_ids")
+  startsAt              DateTime                @map("starts_at") @db.Timestamptz(6)
+  endsAt                DateTime                @map("ends_at") @db.Timestamptz(6)
+  maxUses               Int                     @default(1) @map("max_uses")
+  usedCount             Int                     @default(0) @map("used_count")
+  status                VisitorInvitationStatus @default(ACTIVE)
+  cancelledAt           DateTime?               @map("cancelled_at") @db.Timestamptz(6)
+  createdAt             DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  building              Building                @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  unit                  Unit                    @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  host                  User                    @relation(fields: [hostUserId], references: [id], onDelete: Cascade)
+  tokens                VisitorToken[]
+  events                VisitorEvent[]
+
+  @@index([unitId, startsAt(sort: Desc)])
+  @@index([hostUserId, createdAt(sort: Desc)])
+  @@index([status, endsAt])
+  @@map("visitor_invitations")
+}
+
+model VisitorToken {
+  id           String            @id @default(uuid()) @db.Uuid
+  invitationId String            @map("invitation_id") @db.Uuid
+  tokenHash    String            @unique @map("token_hash")
+  expiresAt    DateTime          @map("expires_at") @db.Timestamptz(6)
+  maxUses      Int               @default(1) @map("max_uses")
+  usedCount    Int               @default(0) @map("used_count")
+  revokedAt    DateTime?         @map("revoked_at") @db.Timestamptz(6)
+  consumedAt   DateTime?         @map("consumed_at") @db.Timestamptz(6)
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  invitation   VisitorInvitation @relation(fields: [invitationId], references: [id], onDelete: Cascade)
+
+  @@index([invitationId, revokedAt])
+  @@map("visitor_tokens")
+}
+
+model VisitorEvent {
+  id               String            @id @default(uuid()) @db.Uuid
+  invitationId     String            @map("invitation_id") @db.Uuid
+  accessPointId    String?           @map("access_point_id") @db.Uuid
+  verifiedByUserId String?           @map("verified_by_user_id") @db.Uuid
+  eventType        String            @map("event_type")
+  reasonCode       String            @map("reason_code")
+  occurredAt       DateTime          @default(now()) @map("occurred_at") @db.Timestamptz(6)
+
+  invitation       VisitorInvitation @relation(fields: [invitationId], references: [id], onDelete: Cascade)
+  accessPoint      AccessPoint?      @relation(fields: [accessPointId], references: [id], onDelete: SetNull)
+  verifiedBy       User?             @relation(fields: [verifiedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([invitationId, occurredAt(sort: Desc)])
+  @@map("visitor_events")
+}
+
+model Facility {
+  id                 String            @id @default(uuid()) @db.Uuid
+  buildingId         String            @map("building_id") @db.Uuid
+  areaId             String?           @map("area_id") @db.Uuid
+  code               String            @unique
+  name               String
+  description        String?
+  capacity           Int
+  openTime           String            @default("07:00") @map("open_time")
+  closeTime          String            @default("22:00") @map("close_time")
+  minDurationMinutes Int               @default(60) @map("min_duration_minutes")
+  maxDurationMinutes Int               @default(240) @map("max_duration_minutes")
+  hourlyRateIdr      Int               @default(0) @map("hourly_rate_idr")
+  requiresApproval   Boolean           @default(false) @map("requires_approval")
+  cancellationPolicy String            @map("cancellation_policy")
+  isActive           Boolean           @default(true) @map("is_active")
+  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  building           Building          @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  area               Area?             @relation(fields: [areaId], references: [id], onDelete: SetNull)
+  bookings           FacilityBooking[]
+
+  @@map("facilities")
+}
+
+model FacilityBooking {
+  id                     String        @id @default(uuid()) @db.Uuid
+  facilityId             String        @map("facility_id") @db.Uuid
+  unitId                 String        @map("unit_id") @db.Uuid
+  bookedByUserId         String        @map("booked_by_user_id") @db.Uuid
+  startsAt               DateTime      @map("starts_at") @db.Timestamptz(6)
+  endsAt                 DateTime      @map("ends_at") @db.Timestamptz(6)
+  guestCount             Int           @default(2) @map("guest_count")
+  status                 BookingStatus @default(PENDING)
+  hourlyRateSnapshotIdr  Int           @default(0) @map("hourly_rate_snapshot_idr")
+  totalAmountSnapshotIdr Int           @default(0) @map("total_amount_snapshot_idr")
+  paymentStatus          String        @default("UNPAID") @map("payment_status")
+  reviewedByUserId       String?       @map("reviewed_by_user_id") @db.Uuid
+  reviewNote             String?       @map("review_note")
+  cancelledAt            DateTime?     @map("cancelled_at") @db.Timestamptz(6)
+  cancelReason           String?       @map("cancel_reason")
+  createdAt              DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  facility               Facility      @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+  unit                   Unit          @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  bookedBy               User          @relation("BookingCreator", fields: [bookedByUserId], references: [id], onDelete: Cascade)
+  reviewedBy             User?         @relation("BookingReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([facilityId, startsAt, endsAt])
+  @@index([unitId, startsAt(sort: Desc)])
+  @@map("facility_bookings")
+}
+
+model Announcement {
+  id            String               @id @default(uuid()) @db.Uuid
+  buildingId    String               @map("building_id") @db.Uuid
+  authorUserId  String               @map("author_user_id") @db.Uuid
+  title         String
+  body          String
+  priority      AnnouncementPriority @default(NORMAL)
+  targetScope   String               @default("ALL") @map("target_scope")
+  targetUnitIds String[]             @default([]) @map("target_unit_ids")
+  publishedAt   DateTime             @default(now()) @map("published_at") @db.Timestamptz(6)
+  createdAt     DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  building      Building             @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  author        User                 @relation(fields: [authorUserId], references: [id], onDelete: Restrict)
+
+  @@index([publishedAt(sort: Desc)])
+  @@map("announcements")
+}
+
+model Notification {
+  id                String    @id @default(uuid()) @db.Uuid
+  userId            String    @map("user_id") @db.Uuid
+  category          String
+  title             String
+  body              String
+  lockScreenSummary String    @map("lock_screen_summary")
+  isCritical        Boolean   @default(false) @map("is_critical")
+  resourceType      String?   @map("resource_type")
+  resourceId        String?   @map("resource_id")
+  readAt            DateTime? @map("read_at") @db.Timestamptz(6)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([userId, readAt])
+  @@map("notifications")
+}
+
+model Incident {
+  id                 String         @id @default(uuid()) @db.Uuid
+  buildingId         String         @map("building_id") @db.Uuid
+  unitId             String?        @map("unit_id") @db.Uuid
+  areaId             String?        @map("area_id") @db.Uuid
+  reporterUserId     String         @map("reporter_user_id") @db.Uuid
+  category           String
+  severity           TicketPriority @default(HIGH)
+  locationLabel      String         @map("location_label")
+  description        String
+  status             IncidentStatus @default(REPORTED)
+  assignedSecurityId String?        @map("assigned_security_id") @db.Uuid
+  resolutionNote     String?        @map("resolution_note")
+  createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  building           Building       @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  unit               Unit?          @relation(fields: [unitId], references: [id], onDelete: SetNull)
+  area               Area?          @relation(fields: [areaId], references: [id], onDelete: SetNull)
+  reporter           User           @relation("IncidentReporter", fields: [reporterUserId], references: [id], onDelete: Restrict)
+  assignedSecurity   User?          @relation("IncidentAssignee", fields: [assignedSecurityId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt(sort: Desc)])
+  @@index([reporterUserId, createdAt(sort: Desc)])
+  @@map("incidents")
 }

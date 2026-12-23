@@ -217,7 +217,144 @@ export const updateDeviceStatusSchema = z.object({
   lifecycleStatus: z.enum(['ONLINE', 'OFFLINE', 'DEGRADED', 'ERROR', 'MAINTENANCE']),
 });
 
+// =============================================================================
+// FASE 5 — BUILDING SERVICES SCHEMAS
+// =============================================================================
+
+export const assignMaintenanceTicketSchema = z.object({
+  technicianUserId: z.string().uuid('technicianUserId harus UUID valid'),
+  scheduledAtUtc: z.string().datetime().optional(),
+  notes: z.string().trim().max(1000).optional(),
+});
+
+export const updateMaintenanceTicketSchema = z.object({
+  status: z
+    .enum([
+      'UNDER_REVIEW',
+      'ASSIGNED',
+      'IN_PROGRESS',
+      'WAITING_PART',
+      'RESOLVED',
+      'CLOSED',
+      'REJECTED',
+      'CANCELLED',
+    ])
+    .optional(),
+  note: z.string().trim().min(3, 'Catatan minimal 3 karakter').max(2000),
+  resolutionSummary: z.string().trim().max(2000).optional(),
+  failureCategory: z.string().trim().max(80).optional(),
+});
+
+export const uploadAttachmentSchema = z.object({
+  fileName: z.string().trim().min(1).max(180),
+  mimeType: z.enum(['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'application/pdf']),
+  contentBase64: z.string().min(8).max(16_000_000),
+  stage: z.enum(['INITIAL', 'BEFORE_WORK', 'AFTER_WORK', 'GENERAL']).default('GENERAL'),
+});
+
+export const createPackageSchema = z.object({
+  unitId: z.string().uuid('unitId harus UUID valid'),
+  recipientUserId: z.string().uuid().optional(),
+  recipientName: z.string().trim().min(2).max(120),
+  courier: z.string().trim().min(2).max(80),
+  trackingNumber: z.string().trim().max(120).optional(),
+  notes: z.string().trim().max(500).optional(),
+  photoBase64: z.string().max(10_000_000).optional(),
+  photoMimeType: z.enum(['image/jpeg', 'image/png', 'image/webp']).optional(),
+});
+
+export const verifyPackagePickupSchema = z.object({
+  token: z.string().min(12, 'Token pickup tidak valid').max(256),
+});
+
+export const validateVisitorSchema = z.object({
+  token: z.string().min(12, 'Token QR visitor tidak valid').max(256),
+  accessPointId: z.string().uuid('accessPointId harus UUID valid'),
+});
+
+export const createFacilitySchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .min(2)
+    .max(32)
+    .regex(/^[A-Z0-9-]+$/, 'Kode fasilitas huruf kapital, angka, dan tanda hubung'),
+  name: z.string().trim().min(2).max(120),
+  areaId: z.string().uuid().optional(),
+  description: z.string().trim().max(500).optional(),
+  capacity: z.number().int().min(1).max(500),
+  openTime: z.string().regex(/^\d{2}:\d{2}$/, 'Format HH:MM').default('07:00'),
+  closeTime: z.string().regex(/^\d{2}:\d{2}$/, 'Format HH:MM').default('22:00'),
+  minDurationMinutes: z.number().int().min(15).max(480).default(60),
+  maxDurationMinutes: z.number().int().min(30).max(720).default(240),
+  hourlyRateIdr: z.number().int().min(0).max(50_000_000).default(0),
+  requiresApproval: z.boolean().default(false),
+  cancellationPolicy: z.string().trim().min(5).max(500).default('Pembatalan gratis hingga 2 jam sebelum jadwal.'),
+});
+
+export const updateFacilitySchema = createFacilitySchema.partial().extend({
+  isActive: z.boolean().optional(),
+});
+
+export const createFacilityBookingSchema = z
+  .object({
+    facilityId: z.string().uuid(),
+    unitId: z.string().uuid(),
+    startsAtUtc: z.string().datetime(),
+    endsAtUtc: z.string().datetime(),
+    guestCount: z.number().int().min(1).max(200).default(2),
+  })
+  .refine((d) => new Date(d.endsAtUtc).getTime() > new Date(d.startsAtUtc).getTime(), {
+    message: 'Waktu selesai booking harus lebih lambat dari waktu mulai.',
+    path: ['endsAtUtc'],
+  });
+
+export const reviewFacilityBookingSchema = z.object({
+  decision: z.enum(['APPROVE', 'REJECT']),
+  reviewNote: z.string().trim().max(500).optional(),
+});
+
+export const cancelFacilityBookingSchema = z.object({
+  reason: z.string().trim().min(3).max(500).default('Dibatalkan oleh penghuni'),
+});
+
+export const createAnnouncementSchema = z.object({
+  title: z.string().trim().min(3).max(160),
+  body: z.string().trim().min(10).max(4000),
+  priority: z.enum(['NORMAL', 'IMPORTANT', 'EMERGENCY']).default('NORMAL'),
+  targetScope: z.enum(['ALL', 'RESIDENTS', 'STAFF', 'UNIT']).default('ALL'),
+  targetUnitIds: z.array(z.string().uuid()).default([]),
+});
+
+export const createIncidentSchema = z.object({
+  unitId: z.string().uuid().optional(),
+  areaId: z.string().uuid().optional(),
+  category: z.string().trim().min(2).max(64),
+  severity: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']).default('HIGH'),
+  locationLabel: z.string().trim().min(2).max(160),
+  description: z.string().trim().min(10).max(2000),
+});
+
+export const updateIncidentSchema = z.object({
+  status: z.enum(['ACKNOWLEDGED', 'DISPATCHED', 'RESOLVED', 'CLOSED']),
+  resolutionNote: z.string().trim().max(2000).optional(),
+});
+
 export type CreateCredentialInput = z.infer<typeof createCredentialSchema>;
 export type ProvisionNfcInput = z.infer<typeof provisionNfcSchema>;
 export type UpdateSceneInput = z.infer<typeof updateSceneSchema>;
 export type UpdateDeviceStatusInput = z.infer<typeof updateDeviceStatusSchema>;
+export type AssignMaintenanceTicketInput = z.infer<typeof assignMaintenanceTicketSchema>;
+export type UpdateMaintenanceTicketInput = z.infer<typeof updateMaintenanceTicketSchema>;
+export type UploadAttachmentInput = z.infer<typeof uploadAttachmentSchema>;
+export type CreatePackageInput = z.infer<typeof createPackageSchema>;
+export type VerifyPackagePickupInput = z.infer<typeof verifyPackagePickupSchema>;
+export type ValidateVisitorInput = z.infer<typeof validateVisitorSchema>;
+export type CreateFacilityInput = z.infer<typeof createFacilitySchema>;
+export type UpdateFacilityInput = z.infer<typeof updateFacilitySchema>;
+export type CreateFacilityBookingInput = z.infer<typeof createFacilityBookingSchema>;
+export type ReviewFacilityBookingInput = z.infer<typeof reviewFacilityBookingSchema>;
+export type CancelFacilityBookingInput = z.infer<typeof cancelFacilityBookingSchema>;
+export type CreateAnnouncementInput = z.infer<typeof createAnnouncementSchema>;
+export type CreateIncidentInput = z.infer<typeof createIncidentSchema>;
+export type UpdateIncidentInput = z.infer<typeof updateIncidentSchema>;

@@ -43,6 +43,28 @@ export interface RealtimeDeviceCommandPayload {
   updatedAt: string;
 }
 
+export interface RealtimeNotificationPayload {
+  id: string;
+  userId: string;
+  category: string;
+  title: string;
+  lockScreenSummary: string;
+  isCritical: boolean;
+  resourceType: string | null;
+  resourceId: string | null;
+  createdAt: string;
+}
+
+export interface RealtimeIncidentPayload {
+  id: string;
+  category: string;
+  severity: string;
+  locationLabel: string;
+  status: string;
+  reporterName: string;
+  createdAt: string;
+}
+
 @Injectable()
 export class RealtimeService implements OnModuleDestroy {
   private readonly logger = new Logger(RealtimeService.name);
@@ -154,6 +176,16 @@ export class RealtimeService implements OnModuleDestroy {
       emitter = emitter.to(`unit:${payload.unitId}`);
     }
     emitter.emit('device:command', payload);
+  }
+
+  emitNotification(payload: RealtimeNotificationPayload): void {
+    if (!this.io) return;
+    this.io.to(`user:${payload.userId}`).emit('notification:new', payload);
+  }
+
+  emitIncident(payload: RealtimeIncidentPayload): void {
+    if (!this.io) return;
+    this.io.to('staff:events').emit('incident:event', payload);
   }
 
   private extractCookie(cookieHeader: string | undefined, name: string): string | undefined {

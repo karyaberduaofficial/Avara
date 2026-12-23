@@ -1,0 +1,141 @@
+import crypto from 'node:crypto';
+import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { getEnv } from '../../config/env';
+import { AvaraException } from '../exceptions/avara.exception';
+
+export interface UploadedPrivateObject {
+  bucket: string;
+  objectPath: string;
+  mimeType: string;
+  sizeBytes: number;
+  sha256: string;
+}
+
+const ALLOWED_MIME_LIMITS: Record<string, number> = {
+  'image/jpeg': 10 * 1024 * 1024,
+  'image/png': 10 * 1024 * 1024,
+  'image/webp': 10 * 1024 * 1024,
+  'application/pdf': 10 * 1024 * 1024,
+  'video/mp4': 25 * 1024 * 1024,
+};
+
+/**
+ * Private S3-compatible MinIO Object Storage Service.
+ * All buckets remain strictly PRIVATE; read access is only granted via short-lived presigned URLs.
+ */
+@Injectable()
+export class StorageService {
+  private readonly logger = new Logger(StorageService.name);
+  private client: S3Client | null = null;
+
+  private getClient(): S3Client {
+    if (this.client) return this.client;
+    const env = getEnv();
+    if (!env.MINIO_ROOT_USER || !env.MINIO_ROOT_PASSWORD) {
+      throw new AvaraException(
+        'STORAGE_NOT_CONFIGURED',
+        'Konfigurasi private object storage belum tersedia.',
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
+    }
+    this.client = new S3Client({
+      endpoint: env.MINIO_ENDPOINT,
+      region: env.MINIO_REGION,
+      forcePathStyle: true,
+      credentials: {
+        accessKeyId: env.MINIO_ROOT_USER,
+        secretAccessKey: env.MINIO_ROOT_PASSWORD,
+      },
+    });
+    return this.client;
+  }
+
+  getBuckets() {
+    const env = getEnv();
+    return {
+      packages: env.MINIO_BUCKET_PACKAGES,
+      maintenance: env.MINIO_BUCKET_MAINTENANCE,
+      cctvDemo: env.MINIO_BUCKET_CCTV_DEMO,
+    };
+  }
+
+  async uploadBase64PrivateObject(params: {
+    bucket: string;
+    prefix: string;
+    fileName: string;
+    mimeType: string;
+    contentBase64: string;
+  }): Promise<UploadedPrivateObject> {
+    const maxBytes = ALLOWED_MIME_LIMITS[params.mimeType];
+    if (!maxBytes) {
+      throw new AvaraException(
+        'VALIDATION_ERROR',
+        `Tipe file "${params.mimeType}" tidak diizinkan.`,
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    const stripped = params.contentBase64.replace(/^data:[^;]+;base64,/, '');
+    const buffer = Buffer.from(stripped, 'base64');
+    if (buffer.length === 0) {
+      throw new AvaraException('VALIDATION_ERROR', 'Isi lampiran kosong atau tidak valid.', HttpStatus.BAD_REQUEST);
+    }
+    if (buffer.length > maxBytes) {
+      throw new AvaraException(
+        'PAYLOAD_TOO_LARGE',
+        `Ukuran file (${buffer.length} byte) melebihi batas maksimum (${maxBytes} byte).`,
+        HttpStatus.PAYLOAD_TOO_LARGE,
+      );
+    }
+
+    const safeName = params.fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
+    const uniquePart = crypto.randomBytes(8).toString('hex');
+    const objectPath = `${params.prefix}/${Date.now()}_${uniquePart}_${safeName}`;
+    const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
+
+    const s3 = this.getClient();
+    try {
+      await s3.send(
+        new PutObjectCommand({
+          Bucket: params.bucket,
+          Key: objectPath,
+          Body: buffer,
+          ContentType: params.mimeType,
+          Metadata: { sha256 },
+        }),
+      );
+    } catch (err) {
+      this.logger.error(`Failed uploading object to ${params.bucket}/${objectPath}: ${err instanceof Error ? err.message : String(err)}`);
+      throw new AvaraException(
+        'STORAGE_UPLOAD_FAILED',
+        'Gagal menyimpan lampiran ke private storage.',
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
+    }
+
+    return {
+      bucket: params.bucket,
+      objectPath,
+      mimeType: params.mimeType,
+      sizeBytes: buffer.length,
+      sha256,
+    };
+  }
+
+  async createPresignedDownloadUrl(bucket: string, objectPath: string, ttlSeconds?: number): Promise<{
+    url: string;
+    expiresInSeconds: number;
+  }> {
+    const env = getEnv();
+    const expiresInSeconds = Math.min(3600, Math.max(30, ttlSeconds ?? env.SIGNED_URL_TTL_SECONDS));
+    const s3 = this.getClient();
+    const url = await getSignedUrl(
+      s3,
+      new GetObjectCommand({ Bucket: bucket, Key: objectPath }),
+      { expiresIn: expiresInSeconds },
+    );
+    return { url, expiresInSeconds };
+  }
+}

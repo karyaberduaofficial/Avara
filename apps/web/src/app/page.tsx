@@ -7,9 +7,14 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { AccessControlPanel } from '@/components/access-control-panel';
 import { AppShell, type CurrentStaffUser } from '@/components/app-shell';
+import { CommsEmergencyPanel } from '@/components/comms-emergency-panel';
+import { FacilitiesPanel } from '@/components/facilities-panel';
 import { IotDevicesPanel } from '@/components/iot-devices-panel';
+import { MaintenancePanel } from '@/components/maintenance-panel';
+import { PackagesPanel } from '@/components/packages-panel';
 import { StatusBadge, type BadgeTone } from '@/components/status-badge';
 import { UnitsResidentsPanel } from '@/components/units-residents-panel';
+import { VisitorsPanel } from '@/components/visitors-panel';
 import { ApiClientError, apiRequest, formatJakartaDateTime } from '@/lib/api';
 
 interface AuditItem {
@@ -195,6 +200,16 @@ export default function DashboardPage() {
         <AccessControlPanel user={user} />
       ) : activeSection === 'devices' ? (
         <IotDevicesPanel user={user} />
+      ) : activeSection === 'maintenance' ? (
+        <MaintenancePanel user={user} />
+      ) : activeSection === 'packages' ? (
+        <PackagesPanel user={user} />
+      ) : activeSection === 'visitors' ? (
+        <VisitorsPanel user={user} />
+      ) : activeSection === 'facilities' ? (
+        <FacilitiesPanel user={user} />
+      ) : activeSection === 'comms' ? (
+        <CommsEmergencyPanel user={user} />
       ) : (
         overviewQuery.data && (
         <div className="space-y-6">

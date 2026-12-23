@@ -3,6 +3,7 @@
 import type { PermissionKey, RoleCode } from '@avara/shared-types';
 import {
   Building2,
+  CalendarDays,
   Camera,
   ClipboardList,
   Cpu,
@@ -10,6 +11,7 @@ import {
   KeyRound,
   LayoutDashboard,
   LogOut,
+  Megaphone,
   Package,
   Search,
   ShieldAlert,
@@ -42,9 +44,11 @@ const NAV_ITEMS: NavItemDef[] = [
   { id: 'units', label: 'Residents & Units', requiredPerm: 'units:read:scoped', implemented: true, icon: Building2 },
   { id: 'access', label: 'Access Control', requiredPerm: 'access:events:read:scoped', implemented: true, icon: KeyRound },
   { id: 'devices', label: 'IoT Devices', requiredPerm: 'devices:read:scoped', implemented: true, icon: Cpu },
-  { id: 'maintenance', label: 'Maintenance', requiredPerm: 'maintenance:read:scoped', implemented: false, phaseHint: 'Fase 5', icon: ClipboardList },
-  { id: 'packages', label: 'Packages', requiredPerm: 'packages:read:scoped', implemented: false, phaseHint: 'Fase 5', icon: Package },
-  { id: 'visitors', label: 'Visitors', requiredPerm: 'visitors:manage', implemented: false, phaseHint: 'Fase 5', icon: Users },
+  { id: 'maintenance', label: 'Maintenance', requiredPerm: 'maintenance:read:scoped', implemented: true, icon: ClipboardList },
+  { id: 'packages', label: 'Packages', requiredPerm: 'packages:read:scoped', implemented: true, icon: Package },
+  { id: 'visitors', label: 'Visitors', requiredPerm: 'visitors:manage', implemented: true, icon: Users },
+  { id: 'facilities', label: 'Facilities', requiredPerm: 'facilities:manage', implemented: true, icon: CalendarDays },
+  { id: 'comms', label: 'Comms & Emergency', requiredPerm: 'announcements:read', implemented: true, icon: Megaphone },
   { id: 'cctv', label: 'CCTV & Privacy', requiredPerm: 'cctv:config:manage', implemented: false, phaseHint: 'Fase 6', icon: Camera },
   { id: 'billing', label: 'Billing', requiredPerm: 'billing:manage', implemented: false, phaseHint: 'Fase 6', icon: CreditCard },
   { id: 'audit', label: 'Audit Logs', requiredPerm: 'audit:read:scoped', implemented: true, icon: ShieldAlert },
@@ -95,6 +99,13 @@ export function AppShell({
     if (user.permissions.includes(item.requiredPerm)) return true;
     if (item.requiredPerm === 'audit:read:scoped' && user.permissions.includes('audit:read:all')) return true;
     if (item.requiredPerm === 'access:events:read:scoped' && user.permissions.includes('access:events:read:all')) return true;
+    if (item.requiredPerm === 'visitors:manage' && user.permissions.includes('visitors:verify')) return true;
+    if (
+      item.requiredPerm === 'facilities:manage' &&
+      (user.permissions.includes('facilities:approve') || user.permissions.includes('facilities:book:self'))
+    ) {
+      return true;
+    }
     return false;
   });
 
@@ -186,7 +197,17 @@ export function AppShell({
                     ? 'Smart Access Control & Live Events'
                     : activeSection === 'devices'
                       ? 'IoT Devices & MQTT Simulator Monitor'
-                      : 'Operations Overview'}
+                      : activeSection === 'maintenance'
+                        ? 'Maintenance Tickets & Work Orders'
+                        : activeSection === 'packages'
+                          ? 'Package Management & One-Time QR Pickup'
+                          : activeSection === 'visitors'
+                            ? 'Visitor Management & Security Verification'
+                            : activeSection === 'facilities'
+                              ? 'Facility Registry & Concurrency-Safe Booking'
+                              : activeSection === 'comms'
+                                ? 'Announcements, Notifications & Emergency Incidents'
+                                : 'Operations Overview'}
             </h1>
             <p className="text-xs text-gray-500">
               Zona waktu properti: Asia/Jakarta (WIB) · Backend RBAC Enforcement Aktif

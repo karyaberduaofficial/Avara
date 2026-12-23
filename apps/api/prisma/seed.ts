@@ -16,6 +16,10 @@ import {
   AccessMethod,
   CredentialStatus,
   SceneKey,
+  AnnouncementPriority,
+  MaintenanceTicketStatus,
+  PackageStatus,
+  TicketPriority,
 } from '@prisma/client';
 import { PERMISSION_KEYS, ROLE_PERMISSIONS_BASELINE } from '@avara/shared-types';
 
@@ -539,7 +543,163 @@ async function main() {
     }
   }
 
-  // 8. Initial Append-Only Audit Log Entry
+  // 8. Building Services Seed Data (Phase 5: Facilities, Maintenance History, Sample Package & Announcement)
+  const mgrId = userRecords.get('manager@avara-demo.id')!;
+  const recId = userRecords.get('reception@avara-demo.id')!;
+  const techId = userRecords.get('technician@avara-demo.id')!;
+
+  const facilitySpecs = [
+    {
+      code: 'FAC-MEETING-01',
+      name: 'Executive Meeting Room Lantai 1',
+      description: 'Ruang rapat kedap suara dengan layar 4K & video conference untuk penghuni.',
+      capacity: 12,
+      openTime: '07:00',
+      closeTime: '22:00',
+      minDurationMinutes: 60,
+      maxDurationMinutes: 240,
+      hourlyRateIdr: 150000,
+      requiresApproval: true,
+      cancellationPolicy: 'Pembatalan gratis maksimal 4 jam sebelum jadwal dimulai.',
+    },
+    {
+      code: 'FAC-BBQ-ROOF',
+      name: 'Rooftop BBQ & Sky Lounge',
+      description: 'Area santai terbuka untuk acara keluarga penghuni dengan pemanggang listrik.',
+      capacity: 20,
+      openTime: '08:00',
+      closeTime: '22:00',
+      minDurationMinutes: 60,
+      maxDurationMinutes: 240,
+      hourlyRateIdr: 200000,
+      requiresApproval: false,
+      cancellationPolicy: 'Pembatalan gratis maksimal 2 jam sebelum jadwal dimulai.',
+    },
+    {
+      code: 'FAC-GYM-STUDIO',
+      name: 'Private Wellness & Yoga Studio',
+      description: 'Studio olahraga privat berpendingin ruangan khusus penghuni aktif AVARA Residence.',
+      capacity: 6,
+      openTime: '06:00',
+      closeTime: '22:00',
+      minDurationMinutes: 60,
+      maxDurationMinutes: 120,
+      hourlyRateIdr: 0,
+      requiresApproval: false,
+      cancellationPolicy: 'Pembatalan bebas hingga 1 jam sebelum sesi dimulai.',
+    },
+  ];
+
+  for (const fac of facilitySpecs) {
+    await prisma.facility.upsert({
+      where: { code: fac.code },
+      update: { name: fac.name, hourlyRateIdr: fac.hourlyRateIdr, isActive: true },
+      create: {
+        buildingId: building.id,
+        areaId: areaRecords.get('FACILITY-ROOF') ?? null,
+        ...fac,
+      },
+    });
+  }
+
+  // Seed 1 historical Maintenance Ticket + Asset Record on AC-12A-MAIN (FR-MNT-009..010)
+  let sampleTicket = await prisma.maintenanceTicket.findUnique({
+    where: { ticketNumber: 'MNT-20261201-0001' },
+  });
+  if (!sampleTicket) {
+    sampleTicket = await prisma.maintenanceTicket.create({
+      data: {
+        ticketNumber: 'MNT-20261201-0001',
+        buildingId: building.id,
+        unitId: unit12A,
+        deviceId: ac12AId,
+        reporterUserId: tenantId,
+        category: 'HVAC / AC',
+        description: 'Servis berkala & pembersihan filter AC Ruang Utama 12A karena hembusan udara berkurang.',
+        priority: TicketPriority.MEDIUM,
+        status: MaintenanceTicketStatus.CLOSED,
+        resolutionSummary: 'Filter dibersihkan dan tekanan freon diverifikasi normal (135 PSI).',
+        closedByUserId: mgrId,
+        closedAt: new Date('2026-12-02T09:30:00.000Z'),
+      },
+    });
+  }
+  const existingWo = await prisma.workOrder.findUnique({ where: { ticketId: sampleTicket.id } });
+  if (!existingWo) {
+    await prisma.workOrder.create({
+      data: {
+        ticketId: sampleTicket.id,
+        assignedTechnicianId: techId,
+        assignedByUserId: mgrId,
+        startedAt: new Date('2026-12-02T07:30:00.000Z'),
+        completedAt: new Date('2026-12-02T09:00:00.000Z'),
+        notes: 'Pembersihan evaporator & drainase selesai tanpa penggantian komponen.',
+      },
+    });
+    await prisma.maintenanceUpdate.create({
+      data: {
+        ticketId: sampleTicket.id,
+        actorUserId: techId,
+        previousStatus: MaintenanceTicketStatus.IN_PROGRESS,
+        nextStatus: MaintenanceTicketStatus.RESOLVED,
+        note: 'Filter AC telah dibersihkan, suhu output stabil di 22°C.',
+      },
+    });
+    await prisma.maintenanceRecord.create({
+      data: {
+        deviceId: ac12AId,
+        ticketId: sampleTicket.id,
+        technicianId: techId,
+        failureCategory: 'FILTER_CLOGGED',
+        summary: 'Pembersihan filter dan pengecekan tekanan refrigeran berkala.',
+        resolvedAt: new Date('2026-12-02T09:00:00.000Z'),
+      },
+    });
+  }
+
+  // Seed 1 active waiting Package for Unit 12A
+  const pkgCount = await prisma.packageItem.count({ where: { unitId: unit12A } });
+  if (pkgCount === 0) {
+    const pkg = await prisma.packageItem.create({
+      data: {
+        buildingId: building.id,
+        unitId: unit12A,
+        recipientUserId: tenantId,
+        recipientName: 'Nadia Kusuma',
+        courier: 'JNE Express',
+        trackingNumber: 'JNE-AVR-20261223',
+        notes: 'Kotak sedang disimpan di loker concierge B2',
+        status: PackageStatus.NOTIFIED,
+        receivedByUserId: recId,
+      },
+    });
+    await prisma.packageEvent.create({
+      data: {
+        packageId: pkg.id,
+        actorUserId: recId,
+        eventType: 'RECEIVED',
+        note: 'Paket diterima di meja resepsionis AVARA Residence.',
+      },
+    });
+  }
+
+  // Seed 1 initial Building Announcement
+  const annCount = await prisma.announcement.count();
+  if (annCount === 0) {
+    await prisma.announcement.create({
+      data: {
+        buildingId: building.id,
+        authorUserId: mgrId,
+        title: 'Jadwal Pemeliharaan Berkala Lift Penumpang B',
+        body: 'Pemeliharaan rutin Lift Penumpang B dilaksanakan Sabtu pukul 09.00–11.00 WIB. Lift A dan Lift Service tetap beroperasi penuh.',
+        priority: AnnouncementPriority.IMPORTANT,
+        targetScope: 'ALL',
+        targetUnitIds: [],
+      },
+    });
+  }
+
+  // 9. Initial Append-Only Audit Log Entry
   const auditCount = await prisma.auditLog.count();
   if (auditCount === 0) {
     await prisma.auditLog.create({

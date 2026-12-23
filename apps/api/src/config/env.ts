@@ -20,6 +20,14 @@ const envSchema = z.object({
   MQTT_API_USER: z.string().optional(),
   MQTT_API_PASSWORD: z.string().optional(),
   IOT_COMMAND_TIMEOUT_MS: z.coerce.number().int().min(500).max(30000).default(4000),
+  MINIO_ENDPOINT: z.string().default('http://127.0.0.1:59000'),
+  MINIO_ROOT_USER: z.string().default(''),
+  MINIO_ROOT_PASSWORD: z.string().default(''),
+  MINIO_REGION: z.string().default('ap-southeast-3'),
+  MINIO_BUCKET_PACKAGES: z.string().default('avara-packages'),
+  MINIO_BUCKET_MAINTENANCE: z.string().default('avara-maintenance'),
+  MINIO_BUCKET_CCTV_DEMO: z.string().default('avara-cctv-demo'),
+  SIGNED_URL_TTL_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
   CORS_ALLOWED_ORIGINS: z.string().default(''),
 });
 
