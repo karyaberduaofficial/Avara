@@ -9,6 +9,7 @@ import { RedisModule } from './common/redis/redis.module';
 import { AccessModule } from './modules/access/access.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { IotModule } from './modules/iot/iot.module';
 import { LeasesModule } from './modules/leases/leases.module';
 import { RealtimeModule } from './modules/realtime/realtime.module';
 import { ResidentsModule } from './modules/residents/residents.module';
@@ -27,6 +28,7 @@ import { UnitsModule } from './modules/units/units.module';
     UnitsModule,
     LeasesModule,
     AccessModule,
+    IotModule,
   ],
   providers: [
     { provide: APP_INTERCEPTOR, useClass: EnvelopeInterceptor },

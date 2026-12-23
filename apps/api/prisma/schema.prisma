@@ -145,6 +145,22 @@ enum DoorCommandProgress {
   TIMEOUT
 }
 
+enum DeviceCommandStatus {
+  QUEUED
+  SENT
+  ACKNOWLEDGED
+  SUCCEEDED
+  FAILED
+  TIMEOUT
+  CANCELLED
+}
+
+enum SceneKey {
+  LEAVING
+  SLEEPING
+  WELCOME_HOME
+}
+
 // =============================================================================
 // 1. IDENTITY, RBAC & SESSIONS
 // =============================================================================
@@ -173,6 +189,7 @@ model User {
   issuedQrTokens      QrToken[]
   accessEvents        AccessEvent[]
   emergencyEvents     EmergencyAccessEvent[]
+  deviceCommands      DeviceCommand[]
   auditLogs           AuditLog[]
 
   @@index([accountStatus])
@@ -344,6 +361,7 @@ model Unit {
   devices       Device[]
   accessPoints  AccessPoint[]
   accessCredentials AccessCredential[]
+  scenes        Scene[]
 
   @@unique([buildingId, unitCode])
   @@index([floorId])
@@ -437,6 +455,10 @@ model Device {
   unit             Unit?                 @relation(fields: [unitId], references: [id], onDelete: SetNull)
   area             Area?                 @relation(fields: [areaId], references: [id], onDelete: SetNull)
   accessPoints     AccessPoint[]
+  capabilities     DeviceCapability[]
+  states           DeviceState[]
+  commands         DeviceCommand[]
+  sceneActions     SceneAction[]
 
   @@index([buildingId, category])
   @@index([unitId])
@@ -562,6 +584,83 @@ model EmergencyAccessEvent {
 
   @@index([occurredAt(sort: Desc)])
   @@map("emergency_access_events")
+}
+
+model DeviceCapability {
+  id            String   @id @default(uuid()) @db.Uuid
+  deviceId      String   @map("device_id") @db.Uuid
+  capabilityKey String   @map("capability_key")
+  metadata      Json     @default("{}")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  device        Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@unique([deviceId, capabilityKey])
+  @@map("device_capabilities")
+}
+
+model DeviceState {
+  id         String   @id @default(uuid()) @db.Uuid
+  deviceId   String   @map("device_id") @db.Uuid
+  stateJson  Json     @map("state_json")
+  reportedAt DateTime @default(now()) @map("reported_at") @db.Timestamptz(6)
+
+  device     Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@index([deviceId, reportedAt(sort: Desc)])
+  @@map("device_states")
+}
+
+model DeviceCommand {
+  id             String              @id @default(uuid()) @db.Uuid
+  deviceId       String              @map("device_id") @db.Uuid
+  requestedBy    String              @map("requested_by") @db.Uuid
+  command        String
+  payload        Json                @default("{}")
+  idempotencyKey String              @unique @map("idempotency_key")
+  status         DeviceCommandStatus @default(QUEUED)
+  reasonCode     String?             @map("reason_code")
+  requestedAt    DateTime            @default(now()) @map("requested_at") @db.Timestamptz(6)
+  acknowledgedAt DateTime?           @map("acknowledged_at") @db.Timestamptz(6)
+  completedAt    DateTime?           @map("completed_at") @db.Timestamptz(6)
+
+  device         Device              @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  requester      User                @relation(fields: [requestedBy], references: [id], onDelete: Restrict)
+
+  @@index([deviceId, requestedAt(sort: Desc)])
+  @@index([requestedBy, requestedAt(sort: Desc)])
+  @@map("device_commands")
+}
+
+model Scene {
+  id        String        @id @default(uuid()) @db.Uuid
+  unitId    String        @map("unit_id") @db.Uuid
+  sceneKey  SceneKey      @map("scene_key")
+  name      String
+  isActive  Boolean       @default(true) @map("is_active")
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  unit      Unit          @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  actions   SceneAction[]
+
+  @@unique([unitId, sceneKey])
+  @@map("scenes")
+}
+
+model SceneAction {
+  id       String @id @default(uuid()) @db.Uuid
+  sceneId  String @map("scene_id") @db.Uuid
+  deviceId String @map("device_id") @db.Uuid
+  command  String
+  payload  Json   @default("{}")
+  sequence Int    @default(1)
+
+  scene    Scene  @relation(fields: [sceneId], references: [id], onDelete: Cascade)
+  device   Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@index([sceneId, sequence])
+  @@map("scene_actions")
 }
 
 // =============================================================================

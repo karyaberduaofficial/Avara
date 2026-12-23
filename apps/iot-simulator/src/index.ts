@@ -23,32 +23,76 @@ export interface SimulatorDeviceProfile {
   deviceCode: string;
   hasDoorSensor: boolean;
   online: boolean;
+  isSafetyCritical?: boolean;
   state: Record<string, unknown>;
 }
 
 /**
- * Pure protocol simulator helper (tested cleanly without external broker dependency).
+ * Pure protocol simulator helpers (unit-tested cleanly without broker dependency).
  */
+export function applySimulatedCommand(
+  device: SimulatorDeviceProfile,
+  cmd: DeviceCommandMessage,
+): { ack: DeviceCommandAckMessage; nextState?: Record<string, unknown> } {
+  const now = new Date().toISOString();
+  if (!device.online) {
+    return {
+      ack: {
+        commandId: cmd.commandId,
+        deviceId: cmd.deviceId,
+        status: 'FAILED',
+        reasonCode: 'DEVICE_OFFLINE',
+        occurredAtUtc: now,
+      },
+    };
+  }
+  if (device.isSafetyCritical) {
+    return {
+      ack: {
+        commandId: cmd.commandId,
+        deviceId: cmd.deviceId,
+        status: 'FAILED',
+        reasonCode: 'SAFETY_DEVICE_PROTECTED',
+        occurredAtUtc: now,
+      },
+    };
+  }
+
+  const nextState: Record<string, unknown> = { ...device.state };
+  if (cmd.command === 'SET_POWER') {
+    if (typeof cmd.payload.value === 'boolean') nextState.power = cmd.payload.value;
+    if (typeof cmd.payload.brightness === 'number') nextState.brightness = cmd.payload.brightness;
+    if (typeof cmd.payload.tempC === 'number') nextState.tempC = cmd.payload.tempC;
+  } else if (cmd.command === 'SET_BRIGHTNESS') {
+    const val = typeof cmd.payload.brightness === 'number' ? cmd.payload.brightness : cmd.payload.value;
+    if (typeof val === 'number') nextState.brightness = val;
+  } else if (cmd.command === 'SET_TEMPERATURE') {
+    const val = typeof cmd.payload.tempC === 'number' ? cmd.payload.tempC : cmd.payload.value;
+    if (typeof val === 'number') nextState.tempC = val;
+  } else if (cmd.command === 'SET_POSITION') {
+    const val = typeof cmd.payload.position === 'number' ? cmd.payload.position : cmd.payload.value;
+    if (typeof val === 'number') nextState.position = val;
+  } else {
+    Object.assign(nextState, cmd.payload);
+  }
+  nextState.lastCommand = cmd.command;
+
+  return {
+    ack: {
+      commandId: cmd.commandId,
+      deviceId: cmd.deviceId,
+      status: 'SUCCEEDED',
+      occurredAtUtc: now,
+    },
+    nextState,
+  };
+}
+
 export function buildSimulatedCommandAck(
   device: SimulatorDeviceProfile,
   cmd: DeviceCommandMessage,
 ): DeviceCommandAckMessage {
-  const now = new Date().toISOString();
-  if (!device.online) {
-    return {
-      commandId: cmd.commandId,
-      deviceId: cmd.deviceId,
-      status: 'FAILED',
-      reasonCode: 'DEVICE_OFFLINE',
-      occurredAtUtc: now,
-    };
-  }
-  return {
-    commandId: cmd.commandId,
-    deviceId: cmd.deviceId,
-    status: 'SUCCEEDED',
-    occurredAtUtc: now,
-  };
+  return applySimulatedCommand(device, cmd).ack;
 }
 
 export function buildSimulatedAccessEvent(params: {
@@ -88,6 +132,11 @@ export function startMqttSimulator(): void {
     ['LOCK-LOBBY-01', { deviceId: 'LOCK-LOBBY-01', deviceCode: 'LOCK-LOBBY-01', hasDoorSensor: true, online: true, state: { locked: true } }],
     ['LOCK-12A-01', { deviceId: 'LOCK-12A-01', deviceCode: 'LOCK-12A-01', hasDoorSensor: false, online: true, state: { locked: true } }],
     ['LOCK-12B-01', { deviceId: 'LOCK-12B-01', deviceCode: 'LOCK-12B-01', hasDoorSensor: true, online: true, state: { locked: true } }],
+    ['LAMP-12A-LR', { deviceId: 'LAMP-12A-LR', deviceCode: 'LAMP-12A-LR', hasDoorSensor: false, online: true, state: { power: true, brightness: 80 } }],
+    ['AC-12A-MAIN', { deviceId: 'AC-12A-MAIN', deviceCode: 'AC-12A-MAIN', hasDoorSensor: false, online: true, state: { power: true, tempC: 23, mode: 'COOL' } }],
+    ['CURT-12A-BL', { deviceId: 'CURT-12A-BL', deviceCode: 'CURT-12A-BL', hasDoorSensor: false, online: false, state: { position: 50 } }],
+    ['SMK-12A-SAF', { deviceId: 'SMK-12A-SAF', deviceCode: 'SMK-12A-SAF', hasDoorSensor: false, online: true, isSafetyCritical: true, state: { armed: true, smokeDetected: false, waterLeakDetected: false } }],
+    ['LAMP-12B-LR', { deviceId: 'LAMP-12B-LR', deviceCode: 'LAMP-12B-LR', hasDoorSensor: false, online: true, state: { power: false, brightness: 100 } }],
   ]);
 
   const client = mqtt.connect(brokerUrl, {
@@ -98,7 +147,7 @@ export function startMqttSimulator(): void {
   });
 
   client.on('connect', () => {
-    console.log(`[AVARA IoT Simulator] Connected to MQTT broker (Mode: ${SIMULATOR_INTEGRATION_MODE})`);
+    console.log(`[AVARA IoT Simulator] Connected to MQTT broker (Mode: ${SIMULATOR_INTEGRATION_MODE}, devices=${devices.size})`);
     client.subscribe(`avara/${buildingId}/devices/+/command`, { qos: 1 });
 
     const publishHealth = () => {
@@ -111,7 +160,7 @@ export function startMqttSimulator(): void {
           simulatedDevicesCount: devices.size,
           reportedAtUtc: new Date().toISOString(),
         }),
-        { qos: 1 },
+        { qos: 1, retain: true },
       );
     };
 
@@ -130,21 +179,35 @@ export function startMqttSimulator(): void {
         state: {},
       };
 
-      const ack = buildSimulatedCommandAck(profile, cmd);
-      client.publish(mqttTopics.deviceEvent(buildingId, cmd.deviceId), JSON.stringify(ack), { qos: 1 });
-
-      if (ack.status === 'SUCCEEDED') {
-        profile.state = { ...profile.state, lastCommand: cmd.command, ...cmd.payload };
-        const nextState: DeviceStateMessage = {
+      // Step 1: Send ACKNOWLEDGED immediately for online devices
+      if (profile.online) {
+        const ackMsg: DeviceCommandAckMessage = {
+          commandId: cmd.commandId,
           deviceId: cmd.deviceId,
-          integrationMode: SIMULATOR_INTEGRATION_MODE,
-          lifecycleStatus: 'ONLINE',
-          state: profile.state,
-          reportedAtUtc: new Date().toISOString(),
+          status: 'ACKNOWLEDGED',
+          occurredAtUtc: new Date().toISOString(),
         };
-        client.publish(mqttTopics.deviceState(buildingId, cmd.deviceId), JSON.stringify(nextState), { qos: 1 });
+        client.publish(mqttTopics.deviceEvent(buildingId, cmd.deviceId), JSON.stringify(ackMsg), { qos: 1 });
       }
-      console.log(`[AVARA IoT Simulator] Handled ${topic} -> ${ack.status}`);
+
+      // Step 2: Apply command and emit terminal SUCCEEDED/FAILED + DeviceState
+      setTimeout(() => {
+        const { ack, nextState } = applySimulatedCommand(profile, cmd);
+        client.publish(mqttTopics.deviceEvent(buildingId, cmd.deviceId), JSON.stringify(ack), { qos: 1 });
+
+        if (ack.status === 'SUCCEEDED' && nextState) {
+          profile.state = nextState;
+          const stateMsg: DeviceStateMessage = {
+            deviceId: cmd.deviceId,
+            integrationMode: SIMULATOR_INTEGRATION_MODE,
+            lifecycleStatus: 'ONLINE',
+            state: profile.state,
+            reportedAtUtc: new Date().toISOString(),
+          };
+          client.publish(mqttTopics.deviceState(buildingId, cmd.deviceId), JSON.stringify(stateMsg), { qos: 1 });
+        }
+        console.log(`[AVARA IoT Simulator] Handled ${topic} (${cmd.command}) -> ${ack.status}`);
+      }, 60);
     } catch (err) {
       console.error('[AVARA IoT Simulator] Failed to process message:', err);
     }

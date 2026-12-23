@@ -41,7 +41,7 @@ const NAV_ITEMS: NavItemDef[] = [
   { id: 'overview', label: 'Overview', requiredPerm: 'units:read:scoped', implemented: true, icon: LayoutDashboard },
   { id: 'units', label: 'Residents & Units', requiredPerm: 'units:read:scoped', implemented: true, icon: Building2 },
   { id: 'access', label: 'Access Control', requiredPerm: 'access:events:read:scoped', implemented: true, icon: KeyRound },
-  { id: 'devices', label: 'IoT Devices', requiredPerm: 'devices:read:scoped', implemented: false, phaseHint: 'Fase 4', icon: Cpu },
+  { id: 'devices', label: 'IoT Devices', requiredPerm: 'devices:read:scoped', implemented: true, icon: Cpu },
   { id: 'maintenance', label: 'Maintenance', requiredPerm: 'maintenance:read:scoped', implemented: false, phaseHint: 'Fase 5', icon: ClipboardList },
   { id: 'packages', label: 'Packages', requiredPerm: 'packages:read:scoped', implemented: false, phaseHint: 'Fase 5', icon: Package },
   { id: 'visitors', label: 'Visitors', requiredPerm: 'visitors:manage', implemented: false, phaseHint: 'Fase 5', icon: Users },
@@ -184,7 +184,9 @@ export function AppShell({
                   ? 'Residents, Units & Leases'
                   : activeSection === 'access'
                     ? 'Smart Access Control & Live Events'
-                    : 'Operations Overview'}
+                    : activeSection === 'devices'
+                      ? 'IoT Devices & MQTT Simulator Monitor'
+                      : 'Operations Overview'}
             </h1>
             <p className="text-xs text-gray-500">
               Zona waktu properti: Asia/Jakarta (WIB) · Backend RBAC Enforcement Aktif

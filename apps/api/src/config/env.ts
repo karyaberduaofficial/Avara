@@ -16,6 +16,10 @@ const envSchema = z.object({
   JWT_ACCESS_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
   JWT_REFRESH_TTL_DAYS: z.coerce.number().int().min(1).max(30).default(7),
   QR_TOKEN_DEFAULT_TTL_SECONDS: z.coerce.number().int().min(15).max(300).default(90),
+  MQTT_BROKER_URL: z.string().optional(),
+  MQTT_API_USER: z.string().optional(),
+  MQTT_API_PASSWORD: z.string().optional(),
+  IOT_COMMAND_TIMEOUT_MS: z.coerce.number().int().min(500).max(30000).default(4000),
   CORS_ALLOWED_ORIGINS: z.string().default(''),
 });
 

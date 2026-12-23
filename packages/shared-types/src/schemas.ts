@@ -199,5 +199,25 @@ export const provisionNfcSchema = z.object({
 });
 
 export type InviteFamilyMemberInput = z.infer<typeof inviteFamilyMemberSchema>;
+export const updateSceneSchema = z.object({
+  name: z.string().trim().min(2).max(80).optional(),
+  actions: z
+    .array(
+      z.object({
+        deviceId: z.string().uuid(),
+        command: z.string().trim().min(2).max(64),
+        payload: z.record(z.unknown()).default({}),
+        sequence: z.number().int().min(1).max(100),
+      }),
+    )
+    .optional(),
+});
+
+export const updateDeviceStatusSchema = z.object({
+  lifecycleStatus: z.enum(['ONLINE', 'OFFLINE', 'DEGRADED', 'ERROR', 'MAINTENANCE']),
+});
+
 export type CreateCredentialInput = z.infer<typeof createCredentialSchema>;
 export type ProvisionNfcInput = z.infer<typeof provisionNfcSchema>;
+export type UpdateSceneInput = z.infer<typeof updateSceneSchema>;
+export type UpdateDeviceStatusInput = z.infer<typeof updateDeviceStatusSchema>;

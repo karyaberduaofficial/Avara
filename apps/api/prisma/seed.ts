@@ -15,6 +15,7 @@ import {
   DeviceLifecycleStatus,
   AccessMethod,
   CredentialStatus,
+  SceneKey,
 } from '@prisma/client';
 import { PERMISSION_KEYS, ROLE_PERMISSIONS_BASELINE } from '@avara/shared-types';
 
@@ -377,7 +378,168 @@ async function main() {
     });
   }
 
-  // 7. Initial Append-Only Audit Log Entry
+  // 7. Room Control Devices, Capabilities, Initial States & Scenes (Phase 4 — SIMULATED)
+  const roomDevices: Array<{
+    code: string;
+    name: string;
+    unitId: string;
+    category: DeviceCategory;
+    lifecycle: DeviceLifecycleStatus;
+    isSafetyCritical: boolean;
+    capabilities: string[];
+    initialState: Record<string, unknown>;
+  }> = [
+    {
+      code: 'LAMP-12A-LR',
+      name: 'Smart Lamp Ruang Tamu 12A',
+      unitId: unit12A,
+      category: DeviceCategory.LIGHTING,
+      lifecycle: DeviceLifecycleStatus.ONLINE,
+      isSafetyCritical: false,
+      capabilities: ['SET_POWER', 'SET_BRIGHTNESS'],
+      initialState: { power: true, brightness: 80 },
+    },
+    {
+      code: 'AC-12A-MAIN',
+      name: 'AC Ruang Utama 12A',
+      unitId: unit12A,
+      category: DeviceCategory.CLIMATE,
+      lifecycle: DeviceLifecycleStatus.ONLINE,
+      isSafetyCritical: false,
+      capabilities: ['SET_POWER', 'SET_TEMPERATURE'],
+      initialState: { power: true, tempC: 23, mode: 'COOL' },
+    },
+    {
+      code: 'CURT-12A-BL',
+      name: 'Smart Curtain Balkon 12A',
+      unitId: unit12A,
+      category: DeviceCategory.CURTAIN,
+      lifecycle: DeviceLifecycleStatus.OFFLINE, // Seeded OFFLINE to prove honest offline failure
+      isSafetyCritical: false,
+      capabilities: ['SET_POSITION'],
+      initialState: { position: 50 },
+    },
+    {
+      code: 'SMK-12A-SAF',
+      name: 'Smoke & Water Leak Detector 12A',
+      unitId: unit12A,
+      category: DeviceCategory.SAFETY_SENSOR,
+      lifecycle: DeviceLifecycleStatus.ONLINE,
+      isSafetyCritical: true, // Strictly protected from resident power-off & scenes (FR-IOT-007)
+      capabilities: ['READ_ONLY'],
+      initialState: { armed: true, smokeDetected: false, waterLeakDetected: false },
+    },
+    {
+      code: 'LAMP-12B-LR',
+      name: 'Smart Lamp Ruang Tamu 12B',
+      unitId: unit12B,
+      category: DeviceCategory.LIGHTING,
+      lifecycle: DeviceLifecycleStatus.ONLINE,
+      isSafetyCritical: false,
+      capabilities: ['SET_POWER', 'SET_BRIGHTNESS'],
+      initialState: { power: false, brightness: 100 },
+    },
+  ];
+
+  const roomDeviceIds = new Map<string, string>();
+  for (const rd of roomDevices) {
+    const dev = await prisma.device.upsert({
+      where: { deviceCode: rd.code },
+      update: {
+        name: rd.name,
+        isSafetyCritical: rd.isSafetyCritical,
+        lifecycleStatus: rd.lifecycle,
+        lastSeenAt: rd.lifecycle === DeviceLifecycleStatus.ONLINE ? nowSeen : null,
+      },
+      create: {
+        buildingId: building.id,
+        unitId: rd.unitId,
+        deviceCode: rd.code,
+        name: rd.name,
+        category: rd.category,
+        integrationMode: IntegrationMode.SIMULATED,
+        vendor: 'AVARA-SIM',
+        model: `Sim-${rd.category}-v1`,
+        lifecycleStatus: rd.lifecycle,
+        isSafetyCritical: rd.isSafetyCritical,
+        lastSeenAt: rd.lifecycle === DeviceLifecycleStatus.ONLINE ? nowSeen : null,
+      },
+    });
+    roomDeviceIds.set(rd.code, dev.id);
+
+    for (const cap of rd.capabilities) {
+      await prisma.deviceCapability.upsert({
+        where: { deviceId_capabilityKey: { deviceId: dev.id, capabilityKey: cap } },
+        update: {},
+        create: { deviceId: dev.id, capabilityKey: cap },
+      });
+    }
+
+    const stateCount = await prisma.deviceState.count({ where: { deviceId: dev.id } });
+    if (stateCount === 0) {
+      await prisma.deviceState.create({
+        data: { deviceId: dev.id, stateJson: rd.initialState as object },
+      });
+    }
+  }
+
+  // Unit 12A Scenes (FR-IOT-005..007 — Safety sensor strictly excluded)
+  const lamp12AId = roomDeviceIds.get('LAMP-12A-LR')!;
+  const ac12AId = roomDeviceIds.get('AC-12A-MAIN')!;
+  const sceneSpecs: Array<{
+    key: SceneKey;
+    name: string;
+    actions: Array<{ deviceId: string; command: string; payload: Record<string, unknown>; seq: number }>;
+  }> = [
+    {
+      key: SceneKey.WELCOME_HOME,
+      name: 'Welcome Home',
+      actions: [
+        { deviceId: lamp12AId, command: 'SET_POWER', payload: { value: true, brightness: 85 }, seq: 1 },
+        { deviceId: ac12AId, command: 'SET_POWER', payload: { value: true, tempC: 23 }, seq: 2 },
+      ],
+    },
+    {
+      key: SceneKey.SLEEPING,
+      name: 'Sleeping',
+      actions: [
+        { deviceId: lamp12AId, command: 'SET_POWER', payload: { value: false }, seq: 1 },
+        { deviceId: ac12AId, command: 'SET_TEMPERATURE', payload: { tempC: 25 }, seq: 2 },
+      ],
+    },
+    {
+      key: SceneKey.LEAVING,
+      name: 'Leaving',
+      actions: [
+        { deviceId: lamp12AId, command: 'SET_POWER', payload: { value: false }, seq: 1 },
+        { deviceId: ac12AId, command: 'SET_POWER', payload: { value: false }, seq: 2 },
+      ],
+    },
+  ];
+
+  for (const sc of sceneSpecs) {
+    const scene = await prisma.scene.upsert({
+      where: { unitId_sceneKey: { unitId: unit12A, sceneKey: sc.key } },
+      update: { name: sc.name },
+      create: { unitId: unit12A, sceneKey: sc.key, name: sc.name },
+    });
+    const existingActions = await prisma.sceneAction.count({ where: { sceneId: scene.id } });
+    if (existingActions === 0) {
+      for (const a of sc.actions) {
+        await prisma.sceneAction.create({
+          data: {
+            sceneId: scene.id,
+            deviceId: a.deviceId,
+            command: a.command,
+            payload: a.payload as object,
+            sequence: a.seq,
+          },
+        });
+      }
+    }
+  }
+
+  // 8. Initial Append-Only Audit Log Entry
   const auditCount = await prisma.auditLog.count();
   if (auditCount === 0) {
     await prisma.auditLog.create({

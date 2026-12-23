@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { AccessControlPanel } from '@/components/access-control-panel';
 import { AppShell, type CurrentStaffUser } from '@/components/app-shell';
+import { IotDevicesPanel } from '@/components/iot-devices-panel';
 import { StatusBadge, type BadgeTone } from '@/components/status-badge';
 import { UnitsResidentsPanel } from '@/components/units-residents-panel';
 import { ApiClientError, apiRequest, formatJakartaDateTime } from '@/lib/api';
@@ -192,6 +193,8 @@ export default function DashboardPage() {
         <UnitsResidentsPanel user={user} />
       ) : activeSection === 'access' ? (
         <AccessControlPanel user={user} />
+      ) : activeSection === 'devices' ? (
+        <IotDevicesPanel user={user} />
       ) : (
         overviewQuery.data && (
         <div className="space-y-6">

@@ -22,6 +22,27 @@ export interface RealtimeAccessEventPayload {
   occurredAt: string;
 }
 
+export interface RealtimeDeviceStatePayload {
+  deviceId: string;
+  deviceCode: string;
+  unitId: string | null;
+  integrationMode: string;
+  lifecycleStatus: string;
+  state: Record<string, unknown>;
+  reportedAt: string;
+}
+
+export interface RealtimeDeviceCommandPayload {
+  commandId: string;
+  deviceId: string;
+  deviceCode: string;
+  unitId: string | null;
+  command: string;
+  status: string;
+  reasonCode?: string | null;
+  updatedAt: string;
+}
+
 @Injectable()
 export class RealtimeService implements OnModuleDestroy {
   private readonly logger = new Logger(RealtimeService.name);
@@ -115,6 +136,24 @@ export class RealtimeService implements OnModuleDestroy {
       emitter = emitter.to(`unit:${payload.unitId}`);
     }
     emitter.emit('access:event', payload);
+  }
+
+  emitDeviceState(payload: RealtimeDeviceStatePayload): void {
+    if (!this.io) return;
+    let emitter = this.io.to('staff:events');
+    if (payload.unitId) {
+      emitter = emitter.to(`unit:${payload.unitId}`);
+    }
+    emitter.emit('device:state', payload);
+  }
+
+  emitDeviceCommand(payload: RealtimeDeviceCommandPayload): void {
+    if (!this.io) return;
+    let emitter = this.io.to('staff:events');
+    if (payload.unitId) {
+      emitter = emitter.to(`unit:${payload.unitId}`);
+    }
+    emitter.emit('device:command', payload);
   }
 
   private extractCookie(cookieHeader: string | undefined, name: string): string | undefined {
