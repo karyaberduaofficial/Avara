@@ -1,0 +1,364 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// =============================================================================
+// ENUMS (Synchronized with @avara/shared-types)
+// =============================================================================
+
+enum RoleCode {
+  SUPER_ADMIN
+  BUILDING_MANAGER
+  RECEPTIONIST
+  SECURITY
+  TECHNICIAN
+  UNIT_OWNER
+  TENANT
+  FAMILY_MEMBER
+  GUEST
+}
+
+enum AccountStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+  LOCKED
+}
+
+enum OccupancyMode {
+  VACANT
+  OWNER_OCCUPIED
+  TENANT_OCCUPIED
+  UNDER_HANDOVER
+}
+
+enum UnitStatus {
+  ACTIVE
+  MAINTENANCE
+  INACTIVE
+}
+
+enum UnitRelationshipType {
+  UNIT_OWNER
+  TENANT
+  FAMILY_MEMBER
+}
+
+enum RelationshipStatus {
+  ACTIVE
+  EXPIRED
+  REVOKED
+}
+
+enum LeaseStatus {
+  DRAFT
+  ACTIVE
+  EXPIRED
+  TERMINATED
+}
+
+enum GrantStatus {
+  ACTIVE
+  EXPIRED
+  REVOKED
+}
+
+enum AreaType {
+  LOBBY
+  CORRIDOR
+  PARKING
+  ELEVATOR
+  FACILITY
+  CONCIERGE
+  SECURITY_POST
+  UTILITY
+}
+
+enum AuditResult {
+  SUCCESS
+  FAILURE
+  DENIED
+}
+
+// =============================================================================
+// 1. IDENTITY, RBAC & SESSIONS
+// =============================================================================
+
+model User {
+  id                  String        @id @default(uuid()) @db.Uuid
+  email               String        @unique
+  phone               String?
+  passwordHash        String        @map("password_hash")
+  fullName            String        @map("full_name")
+  accountStatus       AccountStatus @default(ACTIVE) @map("account_status")
+  lastLoginAt         DateTime?     @map("last_login_at") @db.Timestamptz(6)
+  notificationPrefs   Json          @default("{\"lockScreenHideSensitive\":true,\"announcements\":true,\"packages\":true,\"maintenance\":true}") @map("notification_prefs")
+  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt           DateTime?     @map("deleted_at") @db.Timestamptz(6)
+
+  userRoles           UserRole[]
+  sessions            Session[]
+  passwordResets      PasswordResetToken[]
+  unitRelationships   UnitRelationship[]
+  leases              Lease[]
+  grantsIssued        AccessGrant[] @relation("AccessGrantIssuer")
+  grantsReceived      AccessGrant[] @relation("AccessGrantGrantee")
+  auditLogs           AuditLog[]
+
+  @@index([accountStatus])
+  @@map("users")
+}
+
+model Role {
+  id              String           @id @default(uuid()) @db.Uuid
+  code            RoleCode         @unique
+  name            String
+  description     String
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  userRoles       UserRole[]
+  rolePermissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id              String           @id @default(uuid()) @db.Uuid
+  key             String           @unique
+  description     String
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  rolePermissions RolePermission[]
+
+  @@map("permissions")
+}
+
+model UserRole {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  roleId    String   @map("role_id") @db.Uuid
+  scopeType String   @default("BUILDING") @map("scope_type")
+  scopeId   String?  @map("scope_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId, scopeType, scopeId])
+  @@index([userId])
+  @@index([roleId])
+  @@map("user_roles")
+}
+
+model RolePermission {
+  roleId       String     @map("role_id") @db.Uuid
+  permissionId String     @map("permission_id") @db.Uuid
+
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model Session {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  refreshTokenHash String    @unique @map("refresh_token_hash")
+  userAgent        String?   @map("user_agent")
+  ipAddress        String?   @map("ip_address")
+  expiresAt        DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt        DateTime? @map("revoked_at") @db.Timestamptz(6)
+  replacedById     String?   @map("replaced_by_id") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("password_reset_tokens")
+}
+
+// =============================================================================
+// 2. PROPERTY, FLOORS, AREAS, UNITS & OCCUPANCY
+// =============================================================================
+
+model Building {
+  id        String   @id @default(uuid()) @db.Uuid
+  code      String   @unique
+  name      String
+  timezone  String   @default("Asia/Jakarta")
+  address   String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  floors    Floor[]
+  units     Unit[]
+  areas     Area[]
+
+  @@map("buildings")
+}
+
+model Floor {
+  id          String   @id @default(uuid()) @db.Uuid
+  buildingId  String   @map("building_id") @db.Uuid
+  floorNumber Int      @map("floor_number")
+  name        String
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  building    Building @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  units       Unit[]
+  areas       Area[]
+
+  @@unique([buildingId, floorNumber])
+  @@map("floors")
+}
+
+model Area {
+  id         String   @id @default(uuid()) @db.Uuid
+  buildingId String   @map("building_id") @db.Uuid
+  floorId    String?  @map("floor_id") @db.Uuid
+  code       String
+  name       String
+  areaType   AreaType @map("area_type")
+  isPublic   Boolean  @default(false) @map("is_public")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  building   Building @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  floor      Floor?   @relation(fields: [floorId], references: [id], onDelete: SetNull)
+
+  @@unique([buildingId, code])
+  @@index([floorId])
+  @@map("areas")
+}
+
+model Unit {
+  id            String        @id @default(uuid()) @db.Uuid
+  buildingId    String        @map("building_id") @db.Uuid
+  floorId       String        @map("floor_id") @db.Uuid
+  unitCode      String        @map("unit_code")
+  bedroomCount  Int           @default(2) @map("bedroom_count")
+  areaSqm       Decimal       @default(68.5) @map("area_sqm") @db.Decimal(8, 2)
+  status        UnitStatus    @default(ACTIVE)
+  occupancyMode OccupancyMode @default(VACANT) @map("occupancy_mode")
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt     DateTime?     @map("deleted_at") @db.Timestamptz(6)
+
+  building      Building           @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  floor         Floor              @relation(fields: [floorId], references: [id], onDelete: Restrict)
+  relationships UnitRelationship[]
+  leases        Lease[]
+  accessGrants  AccessGrant[]
+
+  @@unique([buildingId, unitCode])
+  @@index([floorId])
+  @@index([occupancyMode])
+  @@map("units")
+}
+
+model UnitRelationship {
+  id               String               @id @default(uuid()) @db.Uuid
+  unitId           String               @map("unit_id") @db.Uuid
+  userId           String               @map("user_id") @db.Uuid
+  relationshipType UnitRelationshipType @map("relationship_type")
+  status           RelationshipStatus   @default(ACTIVE)
+  startsAt         DateTime             @default(now()) @map("starts_at") @db.Timestamptz(6)
+  endsAt           DateTime?            @map("ends_at") @db.Timestamptz(6)
+  createdAt        DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  unit             Unit                 @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  user             User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([unitId, status])
+  @@index([userId, status])
+  @@map("unit_relationships")
+}
+
+model Lease {
+  id           String      @id @default(uuid()) @db.Uuid
+  unitId       String      @map("unit_id") @db.Uuid
+  tenantUserId String      @map("tenant_user_id") @db.Uuid
+  startsAt     DateTime    @map("starts_at") @db.Timestamptz(6)
+  endsAt       DateTime    @map("ends_at") @db.Timestamptz(6)
+  status       LeaseStatus @default(ACTIVE)
+  notes        String?
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  unit         Unit        @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  tenant       User        @relation(fields: [tenantUserId], references: [id], onDelete: Cascade)
+
+  @@index([unitId, status])
+  @@index([tenantUserId, status])
+  @@map("leases")
+}
+
+model AccessGrant {
+  id            String      @id @default(uuid()) @db.Uuid
+  unitId        String      @map("unit_id") @db.Uuid
+  grantedBy     String      @map("granted_by") @db.Uuid
+  granteeUserId String      @map("grantee_user_id") @db.Uuid
+  scope         String[]
+  startsAt      DateTime    @default(now()) @map("starts_at") @db.Timestamptz(6)
+  endsAt        DateTime?   @map("ends_at") @db.Timestamptz(6)
+  status        GrantStatus @default(ACTIVE)
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  unit          Unit        @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  issuer        User        @relation("AccessGrantIssuer", fields: [grantedBy], references: [id], onDelete: Restrict)
+  grantee       User        @relation("AccessGrantGrantee", fields: [granteeUserId], references: [id], onDelete: Cascade)
+
+  @@index([unitId, granteeUserId, status])
+  @@map("access_grants")
+}
+
+// =============================================================================
+// 3. APPEND-ONLY AUDIT LOG (FR-LOG-001..006)
+// =============================================================================
+
+model AuditLog {
+  id           String      @id @default(uuid()) @db.Uuid
+  actorId      String?     @map("actor_id") @db.Uuid
+  action       String
+  resourceType String      @map("resource_type")
+  resourceId   String?     @map("resource_id")
+  result       AuditResult
+  requestId    String?     @map("request_id")
+  ipAddress    String?     @map("ip_address")
+  metadata     Json        @default("{}")
+  occurredAt   DateTime    @default(now()) @map("occurred_at") @db.Timestamptz(6)
+
+  actor        User?       @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([occurredAt(sort: Desc)])
+  @@index([actorId, occurredAt(sort: Desc)])
+  @@index([action, occurredAt(sort: Desc)])
+  @@index([resourceType, resourceId])
+  @@map("audit_logs")
+}

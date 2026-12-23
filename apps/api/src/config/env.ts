@@ -1,0 +1,30 @@
+import path from 'node:path';
+import dotenv from 'dotenv';
+import { z } from 'zod';
+
+dotenv.config({ path: path.resolve(__dirname, '../../../../.env') });
+dotenv.config();
+
+const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'staging', 'production']).default('development'),
+  APP_ENV: z.string().default('development'),
+  APP_TIMEZONE: z.string().default('Asia/Jakarta'),
+  API_PORT: z.coerce.number().int().min(1024).max(65535).default(4710),
+  DATABASE_URL: z.string().min(10),
+  REDIS_URL: z.string().min(8),
+  JWT_ACCESS_SECRET: z.string().min(32),
+  JWT_ACCESS_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
+  JWT_REFRESH_TTL_DAYS: z.coerce.number().int().min(1).max(30).default(7),
+  CORS_ALLOWED_ORIGINS: z.string().default(''),
+});
+
+export type AppEnv = z.infer<typeof envSchema>;
+
+let cachedEnv: AppEnv | null = null;
+
+export function getEnv(): AppEnv {
+  if (!cachedEnv) {
+    cachedEnv = envSchema.parse(process.env);
+  }
+  return cachedEnv;
+}

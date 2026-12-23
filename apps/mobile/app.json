@@ -1,0 +1,31 @@
+{
+  "expo": {
+    "name": "AVARA Living",
+    "slug": "avara-living",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "avara",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "backgroundColor": "#0F1E36"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "id.karyaberdua.avara.living",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Kamera digunakan untuk memindai QR akses pintu dan verifikasi layanan penghuni."
+      }
+    },
+    "android": {
+      "package": "id.karyaberdua.avara.living",
+      "adaptiveIcon": {
+        "backgroundColor": "#0F1E36"
+      },
+      "edgeToEdgeEnabled": true
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store"
+    ]
+  }
+}

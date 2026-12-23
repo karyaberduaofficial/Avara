@@ -2,20 +2,32 @@
   "name": "@avara/web",
   "version": "0.1.0",
   "private": true,
-  "type": "module",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "lint": "tsc -p tsconfig.json --noEmit",
-    "test": "node -e \"console.log('Phase 0 scaffold: Web tests begin in Phase 1')\"",
-    "clean": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\""
+    "dev": "next dev -p 4700",
+    "build": "next build",
+    "start": "next start -p 4700",
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit",
+    "test": "node -e \"console.log('Web Phase 1 ready — E2E suite expands in Phase 7')\"",
+    "clean": "node -e \"require('fs').rmSync('.next', { recursive: true, force: true })\""
   },
   "dependencies": {
     "@avara/shared-types": "workspace:*",
-    "@avara/ui-tokens": "workspace:*"
+    "@avara/ui-tokens": "workspace:*",
+    "@tanstack/react-query": "^5.66.7",
+    "lucide-react": "^0.475.0",
+    "next": "^15.1.7",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "zod": "^3.24.2"
   },
   "devDependencies": {
     "@types/node": "^22.13.4",
+    "@types/react": "~18.3.12",
+    "@types/react-dom": "~18.3.5",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.5.1",
+    "tailwindcss": "^3.4.17",
     "typescript": "^5.7.3"
   }
 }
