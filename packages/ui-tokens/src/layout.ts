@@ -8,14 +8,18 @@ export const layout = {
     '2xl': 32,
   },
   radius: {
-    sm: 6,
-    md: 10,
-    lg: 14,
-    xl: 18,
+    sm: 8,
+    md: 12,
+    lg: 16,
+    xl: 22,
     full: 9999,
   },
   borderWidth: {
     hairline: 1,
+  },
+  shadow: {
+    card: '0 1px 2px rgba(15, 30, 54, 0.04), 0 4px 16px rgba(15, 30, 54, 0.03)',
+    elevated: '0 10px 30px rgba(15, 30, 54, 0.08), 0 2px 8px rgba(15, 30, 54, 0.04)',
   },
   touchTargetMinPx: 48,
   breakpoints: {

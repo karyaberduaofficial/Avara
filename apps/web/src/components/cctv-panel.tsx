@@ -1,11 +1,13 @@
 'use client';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Camera, Check, Eye, Lock, RefreshCw, ShieldCheck, X } from 'lucide-react';
+import { Camera, Check, Eye, Lock, Play, RefreshCw, ShieldCheck, X } from 'lucide-react';
 import { useState } from 'react';
 import { apiRequest, formatJakartaDateTime } from '@/lib/api';
 import type { CurrentStaffUser } from './app-shell';
+import { SmartImage } from './smart-image';
 import { StatusBadge, type BadgeTone } from './status-badge';
+import { useToast } from './toast-provider';
 
 interface CameraItem {
   id: string;
@@ -62,11 +64,23 @@ function zoneTone(zone: string): BadgeTone {
   return 'success';
 }
 
+function cameraThumbnail(cam: CameraItem): string {
+  const key = `${cam.cameraCode} ${cam.cameraName} ${cam.privacyZone}`.toLowerCase();
+  if (key.includes('lobby') || cam.privacyZone.startsWith('COMMON')) {
+    return '/images/cctv-lobby.jpg';
+  }
+  if (key.includes('12b')) {
+    return '/images/hero-residence.jpg';
+  }
+  return '/images/cctv-unit-living.jpg';
+}
+
 export function CctvPanel({ user }: { user: CurrentStaffUser }) {
   const qc = useQueryClient();
+  const { notify } = useToast();
   const canReviewFootage = user.permissions.includes('cctv:footage:review');
+
   const [activeSession, setActiveSession] = useState<StreamSession | null>(null);
-  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
   const camerasQuery = useQuery({
@@ -86,16 +100,16 @@ export function CctvPanel({ user }: { user: CurrentStaffUser }) {
 
   async function handleOpenStream(cameraId: string) {
     setBusy(true);
-    setFeedback(null);
     try {
       const session = await apiRequest<StreamSession>(`/cctv/cameras/${cameraId}/session`, {
         method: 'POST',
         body: '{}',
       });
       setActiveSession(session);
+      notify(`Sesi Protected Demo Footage dibuka (${session.cameraCode}).`, 'info');
       await qc.invalidateQueries({ queryKey: ['cctv-access-logs'] });
     } catch (err) {
-      setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Akses CCTV ditolak.' });
+      notify(err instanceof Error ? err.message : 'Akses CCTV ditolak oleh kebijakan privasi.', 'danger');
       await qc.invalidateQueries({ queryKey: ['cctv-access-logs'] });
     } finally {
       setBusy(false);
@@ -104,7 +118,6 @@ export function CctvPanel({ user }: { user: CurrentStaffUser }) {
 
   async function handleReviewRequest(id: string, decision: 'APPROVE' | 'REJECT') {
     setBusy(true);
-    setFeedback(null);
     try {
       await apiRequest(`/cctv/footage-requests/${id}/review`, {
         method: 'PATCH',
@@ -116,10 +129,10 @@ export function CctvPanel({ user }: { user: CurrentStaffUser }) {
               : 'Ditolak karena di luar lingkup insiden.',
         }),
       });
-      setFeedback({ type: 'ok', text: `Permintaan rekaman berhasil di-${decision}.` });
+      notify(`Permintaan rekaman berhasil di-${decision}.`, 'success');
       await qc.invalidateQueries({ queryKey: ['cctv-footage-requests'] });
     } catch (err) {
-      setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Gagal meninjau permintaan.' });
+      notify(err instanceof Error ? err.message : 'Gagal meninjau permintaan.', 'danger');
     } finally {
       setBusy(false);
     }
@@ -127,41 +140,40 @@ export function CctvPanel({ user }: { user: CurrentStaffUser }) {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-start gap-3 rounded-xl border border-[#B2DDFF] bg-[#EFF8FF] p-4 text-xs text-[#175CD3]">
-        <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0" />
+      {/* Privacy Architecture Notice */}
+      <div className="flex items-start gap-3.5 rounded-card border border-[#C2D9F5] bg-[#EFF5FC] p-5 text-xs text-[#1D4E89] shadow-card">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-avara-navy text-avara-gold-accent">
+          <ShieldCheck className="h-4.5 w-4.5" />
+        </div>
         <div>
-          <div className="font-semibold">CCTV Privacy Engine — Protected Demo Mode (FR-CCTV-001..012)</div>
-          <p className="mt-0.5">
-            Zona <code>PROHIBITED_PRIVATE</code> ditolak permanen. Admin/Staf <strong>tidak dapat</strong> membuka stream kamera <code>PRIVATE_UNIT</code>. Semua media tersimpan pada bucket MinIO privat dan diputar lewat signed URL singkat dengan label permanen <strong>DEMO FOOTAGE</strong>.
+          <div className="text-sm font-bold text-avara-navy">
+            CCTV Privacy Engine — Protected Demo Mode
+          </div>
+          <p className="mt-1 leading-relaxed text-avara-ink/80">
+            Zona <code className="font-mono font-semibold">PROHIBITED_PRIVATE</code> ditolak permanen
+            di level database. Admin/Staf <strong>tidak dapat</strong> membuka stream kamera{' '}
+            <code className="font-mono font-semibold">PRIVATE_UNIT</code>. Seluruh media tersimpan di
+            bucket MinIO privat dan diputar lewat signed URL singkat bertanda permanen{' '}
+            <strong>DEMO FOOTAGE</strong>.
           </p>
         </div>
       </div>
 
-      {feedback && (
-        <div
-          className={`rounded-xl border px-4 py-3 text-sm ${
-            feedback.type === 'ok'
-              ? 'border-[#ABEFC6] bg-[#ECFDF3] text-[#067647]'
-              : 'border-[#FECDCA] bg-[#FEF3F2] text-[#B42318]'
-          }`}
-        >
-          {feedback.text}
-        </div>
-      )}
-
-      {/* Protected Demo Stream Player with Permanent DEMO FOOTAGE Overlay */}
+      {/* Theater-Grade Protected Demo Footage Player */}
       {activeSession && (
-        <section className="overflow-hidden rounded-xl border-2 border-avara-navy bg-[#0B1E36] text-white">
-          <div className="flex items-center justify-between border-b border-white/15 px-5 py-3">
-            <div className="flex items-center gap-2">
-              <Camera className="h-4 w-4 text-[#E6D6B3]" />
-              <span className="font-mono text-xs font-semibold">{activeSession.cameraCode}</span>
-              <span className="text-sm font-semibold">{activeSession.cameraName}</span>
+        <section className="overflow-hidden rounded-card border border-avara-navy bg-avara-navy-deep text-white shadow-elevated">
+          <div className="flex items-center justify-between border-b border-white/10 px-6 py-3.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Camera className="h-4 w-4 text-avara-gold-accent" />
+              <span className="font-mono text-xs font-bold text-avara-gold-bg">
+                {activeSession.cameraCode}
+              </span>
+              <span className="text-sm font-bold">{activeSession.cameraName}</span>
             </div>
             <button
               type="button"
               onClick={() => setActiveSession(null)}
-              className="rounded p-1 text-slate-300 hover:bg-white/10"
+              className="rounded-lg p-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white"
               aria-label="Tutup pemutar CCTV"
             >
               <X className="h-4 w-4" />
@@ -170,11 +182,12 @@ export function CctvPanel({ user }: { user: CurrentStaffUser }) {
 
           <div className="relative bg-black">
             {/* Permanent non-removable DEMO FOOTAGE watermark (FR-CCTV-008) */}
-            <div className="pointer-events-none absolute left-4 top-4 z-10 flex items-center gap-2 rounded-md border border-[#FECDCA] bg-[#B42318]/90 px-3 py-1.5 text-xs font-bold tracking-wide text-white shadow">
+            <div className="pointer-events-none absolute left-4 top-4 z-10 flex items-center gap-2 rounded-lg border border-[#FBCAC5] bg-avara-coral/95 px-3 py-1.5 text-[11px] font-bold tracking-wider text-white shadow-lg">
+              <span className="h-2 w-2 rounded-full bg-white" />
               <span>{activeSession.overlayLabel}</span>
             </div>
-            <div className="pointer-events-none absolute right-4 top-4 z-10 rounded bg-black/75 px-2.5 py-1 font-mono text-[11px] text-[#E6D6B3]">
-              MODE: {activeSession.integrationMode} · SIGNED TTL {activeSession.expiresInSeconds}s
+            <div className="pointer-events-none absolute right-4 top-4 z-10 rounded-lg border border-white/15 bg-avara-navy-deep/80 px-3 py-1.5 font-mono text-[11px] text-avara-gold-bg backdrop-blur-sm">
+              MODE: {activeSession.integrationMode} · TTL {activeSession.expiresInSeconds}s
             </div>
 
             <video
@@ -185,113 +198,192 @@ export function CctvPanel({ user }: { user: CurrentStaffUser }) {
               muted
               loop
               playsInline
-              className="mx-auto max-h-[380px] w-full object-contain"
+              className="mx-auto max-h-[440px] w-full object-contain"
             />
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-2.5 text-[11px] text-slate-300">
-            <span>Adapter: {activeSession.adapterName} · Status Live Stream: {String(activeSession.isLiveStream)}</span>
-            <span className="font-mono">Signed URL kedaluwarsa: {formatJakartaDateTime(activeSession.expiresAtUtc)} WIB</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 px-6 py-3 text-[11px] text-slate-300">
+            <span>
+              Adapter: {activeSession.adapterName} · Live Stream: {String(activeSession.isLiveStream)}
+            </span>
+            <span className="font-mono">
+              Signed URL kedaluwarsa: {formatJakartaDateTime(activeSession.expiresAtUtc)} WIB
+            </span>
           </div>
         </section>
       )}
 
-      {/* Camera Registry Grid */}
-      <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-avara-navy">Camera Registry &amp; Privacy Zones</h2>
+      {/* Realistic Architectural Camera Monitoring Grid */}
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-avara-navy">Camera Monitoring Grid &amp; Privacy Matrix</h2>
+            <p className="text-xs text-avara-muted">
+              Akses pemutaran mengikuti matriks izin role dan status privasi masing-masing zona.
+            </p>
+          </div>
           <button
             type="button"
             onClick={() => void camerasQuery.refetch()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-avara-border bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-avara-subtle"
+            className="inline-flex h-9 items-center gap-1.5 rounded-inner border border-avara-border bg-white px-3 text-xs font-semibold text-avara-navy hover:bg-avara-subtle"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             Segarkan
           </button>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
           {(camerasQuery.data ?? []).map((cam) => (
-            <div key={cam.id} className="flex flex-col justify-between rounded-xl border border-avara-border bg-white p-4 space-y-3">
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-xs font-bold text-avara-navy">{cam.cameraCode}</span>
+            <article key={cam.id} className="avara-surface group flex flex-col overflow-hidden">
+              {/* Realistic Camera Feed Preview */}
+              <div className="relative aspect-video w-full overflow-hidden bg-avara-navy-deep">
+                <SmartImage
+                  src={cameraThumbnail(cam)}
+                  alt={cam.cameraName}
+                  fallbackLabel={cam.cameraCode}
+                  className={`h-full w-full object-cover transition duration-500 ${
+                    cam.canWatchStream
+                      ? 'group-hover:scale-[1.03]'
+                      : 'scale-105 opacity-45 blur-[4px]'
+                  }`}
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-avara-navy-deep/85 via-transparent to-avara-navy-deep/55" />
+
+                {/* Top Overlay Indicators */}
+                <div className="absolute left-3 right-3 top-3 flex items-center justify-between gap-2">
+                  <span className="rounded-md bg-avara-navy-deep/80 px-2 py-0.5 font-mono text-[10px] font-bold text-avara-gold-bg backdrop-blur-sm">
+                    {cam.cameraCode}
+                  </span>
+                  <span className="rounded-md border border-[#FDE09B]/60 bg-[#A84E08]/90 px-2 py-0.5 font-mono text-[10px] font-bold text-white">
+                    DEMO FOOTAGE
+                  </span>
+                </div>
+
+                {/* Center Play or Privacy Lock Badge */}
+                <div className="absolute inset-0 flex items-center justify-center">
+                  {cam.canWatchStream ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleOpenStream(cam.id)}
+                      aria-label={`Putar demo footage ${cam.cameraName}`}
+                      className="flex h-12 w-12 items-center justify-center rounded-full border border-white/30 bg-avara-navy/85 text-avara-gold-bg shadow-lg backdrop-blur-sm transition group-hover:scale-105 group-hover:bg-avara-navy"
+                    >
+                      <Play className="ml-0.5 h-5 w-5" />
+                    </button>
+                  ) : (
+                    <div className="flex items-center gap-1.5 rounded-full border border-white/25 bg-avara-navy-deep/85 px-3.5 py-1.5 text-[11px] font-bold text-avara-gold-bg backdrop-blur-sm">
+                      <Lock className="h-3.5 w-3.5" />
+                      Privasi Unit Terkunci
+                    </div>
+                  )}
+                </div>
+
+                {/* Bottom Location Info */}
+                <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2 text-white">
+                  <div className="truncate text-xs font-bold">{cam.cameraName}</div>
                   <StatusBadge label={cam.privacyZone} tone={zoneTone(cam.privacyZone)} />
                 </div>
-                <div className="text-sm font-semibold text-gray-900">{cam.cameraName}</div>
-                <div className="flex flex-wrap gap-1.5">
-                  <StatusBadge label="DEMO FOOTAGE" tone="warning" />
-                  {cam.ownerUnit && <StatusBadge label={`Unit ${cam.ownerUnit.unitCode}`} tone="neutral" />}
-                  {cam.area && <StatusBadge label={cam.area.name} tone="neutral" />}
-                </div>
-                <p className="pt-1 text-[11px] text-gray-500">{cam.streamPolicyNote}</p>
               </div>
 
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleOpenStream(cam.id)}
-                className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition ${
-                  cam.canWatchStream
-                    ? 'bg-avara-navy text-white hover:opacity-95'
-                    : 'border border-avara-border bg-avara-subtle text-gray-600 hover:bg-gray-100'
-                }`}
-              >
-                {cam.canWatchStream ? <Eye className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
-                {cam.canWatchStream ? 'Putar Demo Footage (Signed)' : 'Uji Blokir Privasi (Audit Log)'}
-              </button>
-            </div>
+              <div className="flex flex-1 flex-col justify-between space-y-3 p-4">
+                <div className="space-y-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {cam.ownerUnit && (
+                      <StatusBadge label={`Unit ${cam.ownerUnit.unitCode}`} tone="gold" />
+                    )}
+                    {cam.area && <StatusBadge label={cam.area.name} tone="neutral" />}
+                    <StatusBadge label="ONLINE · DEMO" tone="success" />
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-avara-muted">
+                    {cam.streamPolicyNote}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleOpenStream(cam.id)}
+                  className={`inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-inner px-3 text-xs font-semibold transition ${
+                    cam.canWatchStream
+                      ? 'bg-avara-navy text-white hover:bg-avara-navy-hover'
+                      : 'border border-avara-border bg-avara-canvas text-avara-muted hover:bg-avara-subtle hover:text-avara-navy'
+                  }`}
+                >
+                  {cam.canWatchStream ? (
+                    <Eye className="h-3.5 w-3.5" />
+                  ) : (
+                    <Lock className="h-3.5 w-3.5" />
+                  )}
+                  {cam.canWatchStream
+                    ? 'Putar Demo Footage (Signed)'
+                    : 'Uji Blokir Privasi (Tercatat Audit)'}
+                </button>
+              </div>
+            </article>
           ))}
         </div>
       </section>
 
       {/* Footage Requests Approval Table */}
-      <section className="rounded-xl border border-avara-border bg-white">
-        <div className="border-b border-avara-border px-5 py-4">
-          <h2 className="text-sm font-semibold text-avara-navy">Permintaan Rekaman Area Umum (FR-CCTV-011)</h2>
-          <p className="text-xs text-gray-500">Penghuni mengajukan permintaan rekaman area umum dan Pengelola meninjau persetujuannya.</p>
+      <section className="avara-surface overflow-hidden">
+        <div className="border-b border-avara-border px-6 py-4">
+          <h2 className="text-sm font-bold text-avara-navy">Permintaan Rekaman Area Umum</h2>
+          <p className="text-xs text-avara-muted">
+            Penghuni mengajukan permintaan rekaman area umum dan Building Manager meninjau persetujuannya.
+          </p>
         </div>
-        <div className="overflow-x-auto">
+        <div tabIndex={0} role="region" aria-label="Tabel permintaan rekaman CCTV" className="avara-table-region">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-avara-border bg-avara-subtle uppercase text-gray-600">
+            <thead className="border-b border-avara-border bg-avara-subtle/80 text-[11px] uppercase tracking-wider text-avara-muted">
               <tr>
-                <th className="px-5 py-3 font-semibold">No. Permintaan</th>
-                <th className="px-5 py-3 font-semibold">Kamera</th>
-                <th className="px-5 py-3 font-semibold">Pemohon / Alasan</th>
-                <th className="px-5 py-3 font-semibold">Status</th>
-                <th className="px-5 py-3 font-semibold">Tindakan</th>
+                <th className="px-6 py-3 font-semibold">No. Permintaan</th>
+                <th className="px-6 py-3 font-semibold">Kamera</th>
+                <th className="px-6 py-3 font-semibold">Pemohon / Alasan</th>
+                <th className="px-6 py-3 font-semibold">Status</th>
+                <th className="px-6 py-3 font-semibold">Tindakan</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-avara-border">
+            <tbody className="divide-y divide-avara-border/70">
               {(requestsQuery.data ?? []).length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-5 py-6 text-center text-gray-500">
+                  <td colSpan={5} className="px-6 py-8 text-center text-sm text-avara-muted">
                     Belum ada permintaan rekaman CCTV.
                   </td>
                 </tr>
               ) : (
                 (requestsQuery.data ?? []).map((req) => (
-                  <tr key={req.id} className="hover:bg-avara-canvas">
-                    <td className="px-5 py-3 font-mono font-semibold text-avara-navy">{req.requestNumber}</td>
-                    <td className="px-5 py-3">{req.camera.cameraName}</td>
-                    <td className="px-5 py-3">
-                      <div className="font-medium text-gray-900">{req.requester.fullName}</div>
-                      <div className="text-[11px] text-gray-500">{req.reason}</div>
+                  <tr key={req.id} className="hover:bg-avara-canvas/70">
+                    <td className="px-6 py-3.5 font-mono font-bold text-avara-navy">
+                      {req.requestNumber}
                     </td>
-                    <td className="px-5 py-3">
+                    <td className="px-6 py-3.5 font-semibold text-avara-ink">
+                      {req.camera.cameraName}
+                    </td>
+                    <td className="px-6 py-3.5">
+                      <div className="font-semibold text-avara-ink">{req.requester.fullName}</div>
+                      <div className="text-[11px] text-avara-muted">{req.reason}</div>
+                    </td>
+                    <td className="px-6 py-3.5">
                       <StatusBadge
                         label={req.status}
-                        tone={req.status === 'FULFILLED' || req.status === 'APPROVED' ? 'success' : req.status === 'REJECTED' ? 'danger' : 'warning'}
+                        tone={
+                          req.status === 'FULFILLED' || req.status === 'APPROVED'
+                            ? 'success'
+                            : req.status === 'REJECTED'
+                              ? 'danger'
+                              : 'warning'
+                        }
                       />
                     </td>
-                    <td className="px-5 py-3">
-                      {canReviewFootage && req.status === 'SUBMITTED' && (
+                    <td className="px-6 py-3.5">
+                      {canReviewFootage && req.status === 'SUBMITTED' ? (
                         <div className="flex gap-1.5">
                           <button
                             type="button"
                             disabled={busy}
                             onClick={() => void handleReviewRequest(req.id, 'APPROVE')}
-                            className="inline-flex items-center gap-1 rounded bg-[#067647] px-2.5 py-1 text-white"
+                            className="inline-flex items-center gap-1 rounded-lg bg-avara-sage px-3 py-1.5 font-semibold text-white"
                           >
                             <Check className="h-3 w-3" /> Setujui
                           </button>
@@ -299,11 +391,13 @@ export function CctvPanel({ user }: { user: CurrentStaffUser }) {
                             type="button"
                             disabled={busy}
                             onClick={() => void handleReviewRequest(req.id, 'REJECT')}
-                            className="inline-flex items-center gap-1 rounded border border-[#FECDCA] px-2.5 py-1 text-[#B42318]"
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#FBCAC5] bg-[#FEF3F2] px-3 py-1.5 font-semibold text-avara-coral"
                           >
                             <X className="h-3 w-3" /> Tolak
                           </button>
                         </div>
+                      ) : (
+                        <span className="text-avara-muted">—</span>
                       )}
                     </td>
                   </tr>
@@ -315,32 +409,38 @@ export function CctvPanel({ user }: { user: CurrentStaffUser }) {
       </section>
 
       {/* Immutable CCTV Access Audit Log */}
-      <section className="rounded-xl border border-avara-border bg-white">
-        <div className="border-b border-avara-border px-5 py-4">
-          <h2 className="text-sm font-semibold text-avara-navy">CCTV Access Audit Log (FR-CCTV-010)</h2>
-          <p className="text-xs text-gray-500">Mencatat seluruh permintaan sesi yang diizinkan maupun ditolak secara append-only.</p>
+      <section className="avara-surface overflow-hidden">
+        <div className="border-b border-avara-border px-6 py-4">
+          <h2 className="text-sm font-bold text-avara-navy">CCTV Access Audit Log (Append-Only)</h2>
+          <p className="text-xs text-avara-muted">
+            Mencatat seluruh permintaan sesi kamera yang diizinkan maupun ditolak privasi.
+          </p>
         </div>
-        <div className="overflow-x-auto">
+        <div tabIndex={0} role="region" aria-label="Tabel audit akses CCTV" className="avara-table-region">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-avara-border bg-avara-subtle uppercase text-gray-600">
+            <thead className="border-b border-avara-border bg-avara-subtle/80 text-[11px] uppercase tracking-wider text-avara-muted">
               <tr>
-                <th className="px-5 py-3 font-semibold">Waktu (WIB)</th>
-                <th className="px-5 py-3 font-semibold">Pengguna</th>
-                <th className="px-5 py-3 font-semibold">Kamera</th>
-                <th className="px-5 py-3 font-semibold">Aksi / Reason</th>
-                <th className="px-5 py-3 font-semibold">Hasil</th>
+                <th className="px-6 py-3 font-semibold">Waktu (WIB)</th>
+                <th className="px-6 py-3 font-semibold">Pengguna</th>
+                <th className="px-6 py-3 font-semibold">Kamera</th>
+                <th className="px-6 py-3 font-semibold">Aksi / Reason</th>
+                <th className="px-6 py-3 font-semibold">Hasil</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-avara-border">
+            <tbody className="divide-y divide-avara-border/70">
               {(logsQuery.data ?? []).map((l) => (
-                <tr key={l.id} className="hover:bg-avara-canvas">
-                  <td className="px-5 py-3 font-mono text-gray-600">{formatJakartaDateTime(l.accessedAt)}</td>
-                  <td className="px-5 py-3 text-gray-900">{l.user.fullName}</td>
-                  <td className="px-5 py-3 font-mono text-avara-navy">{l.camera.cameraCode}</td>
-                  <td className="px-5 py-3 font-mono text-[11px] text-gray-700">
+                <tr key={l.id} className="hover:bg-avara-canvas/70">
+                  <td className="whitespace-nowrap px-6 py-3.5 font-mono text-avara-muted">
+                    {formatJakartaDateTime(l.accessedAt)}
+                  </td>
+                  <td className="px-6 py-3.5 font-semibold text-avara-ink">{l.user.fullName}</td>
+                  <td className="px-6 py-3.5 font-mono font-semibold text-avara-navy">
+                    {l.camera.cameraCode}
+                  </td>
+                  <td className="px-6 py-3.5 font-mono text-[11px] text-avara-muted">
                     {l.action} ({l.reasonCode})
                   </td>
-                  <td className="px-5 py-3">
+                  <td className="px-6 py-3.5">
                     <StatusBadge label={l.result} tone={l.result === 'SUCCESS' ? 'success' : 'danger'} />
                   </td>
                 </tr>

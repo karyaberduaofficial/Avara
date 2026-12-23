@@ -1,7 +1,7 @@
 'use client';
 
-import { Search, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { ArrowRight, Search, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 
 export interface CommandItem {
   id: string;
@@ -21,14 +21,48 @@ export function CommandPalette({
   items: CommandItem[];
 }) {
   const [query, setQuery] = useState('');
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
 
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && open) onClose();
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (open && !dialog.open) {
+      setQuery('');
+      dialog.showModal();
+    } else if (!open && dialog.open) {
+      dialog.close();
+    }
+  }, [open]);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const onDialogClose = () => {
+      dialog.returnValue = '';
+      onClose();
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+    let pressedOutside = false;
+    const isOutside = (e: PointerEvent) => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    const onDown = (e: PointerEvent) => {
+      pressedOutside = isOutside(e);
+    };
+    const onUp = (e: PointerEvent) => {
+      if (!('closedBy' in HTMLDialogElement.prototype) && pressedOutside && isOutside(e)) {
+        dialog.close();
+      }
+    };
+    dialog.addEventListener('close', onDialogClose);
+    dialog.addEventListener('pointerdown', onDown);
+    dialog.addEventListener('pointerup', onUp);
+    return () => {
+      dialog.removeEventListener('close', onDialogClose);
+      dialog.removeEventListener('pointerdown', onDown);
+      dialog.removeEventListener('pointerup', onUp);
+    };
+  }, [onClose]);
 
   if (!open) return null;
 
@@ -37,69 +71,65 @@ export function CommandPalette({
   );
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 px-4 pt-24"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Command Palette"
-      onClick={onClose}
+    <dialog
+      ref={dialogRef}
+      aria-label="Command Palette Navigasi Cepat"
+      {...({ closedby: 'any' } as Record<string, string>)}
+      className="mx-auto mt-20 w-full max-w-xl rounded-card border border-avara-border bg-white p-0 shadow-elevated"
     >
-      <div
-        className="w-full max-w-lg rounded-xl border border-avara-border bg-white shadow-xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center gap-2 border-b border-avara-border px-4 py-3">
-          <Search className="h-4 w-4 text-gray-400" aria-hidden="true" />
-          <input
-            autoFocus
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Cari modul operasional atau tindakan cepat..."
-            className="w-full bg-transparent text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none"
-          />
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Tutup Command Palette"
-            className="rounded-md p-1 text-gray-500 hover:bg-avara-subtle"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <ul className="max-h-72 overflow-y-auto p-2">
-          {filtered.length === 0 ? (
-            <li className="px-3 py-6 text-center text-sm text-gray-500">
-              Tidak ada perintah yang cocok dengan &ldquo;{query}&rdquo;.
-            </li>
-          ) : (
-            filtered.map((item) => (
-              <li key={item.id}>
-                <button
-                  type="button"
-                  disabled={!item.available}
-                  onClick={() => {
-                    item.onSelect();
-                    onClose();
-                  }}
-                  className="flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm transition hover:bg-avara-subtle disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <div>
-                    <div className="font-medium text-gray-900">{item.label}</div>
-                    <div className="text-xs text-gray-500">{item.category}</div>
-                  </div>
-                  {!item.available && (
-                    <span className="rounded bg-gray-100 px-2 py-0.5 font-mono text-[11px] text-gray-600">
-                      PLANNED
-                    </span>
-                  )}
-                </button>
-              </li>
-            ))
-          )}
-        </ul>
+      <div className="flex items-center gap-3 border-b border-avara-border bg-avara-canvas/70 px-4 py-3.5">
+        <Search className="h-4 w-4 shrink-0 text-avara-gold" aria-hidden="true" />
+        <input
+          autoFocus
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Cari modul operasional AVARA Management..."
+          className="w-full bg-transparent text-sm text-avara-ink placeholder:text-avara-muted focus:outline-none"
+        />
+        <kbd className="hidden rounded-md border border-avara-border bg-white px-1.5 py-0.5 font-mono text-[10px] text-avara-muted sm:inline">
+          ESC
+        </kbd>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Tutup Command Palette"
+          className="rounded-lg p-1 text-avara-muted transition hover:bg-avara-subtle hover:text-avara-navy"
+        >
+          <X className="h-4 w-4" />
+        </button>
       </div>
-    </div>
+
+      <ul className="max-h-80 divide-y divide-avara-border/50 overflow-y-auto p-2">
+        {filtered.length === 0 ? (
+          <li className="px-4 py-8 text-center text-sm text-avara-muted">
+            Tidak ada modul yang cocok dengan &ldquo;{query}&rdquo;.
+          </li>
+        ) : (
+          filtered.map((item) => (
+            <li key={item.id}>
+              <button
+                type="button"
+                disabled={!item.available}
+                onClick={() => {
+                  item.onSelect();
+                  onClose();
+                }}
+                className="group flex w-full items-center justify-between rounded-inner px-3.5 py-3 text-left transition hover:bg-avara-canvas disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <div>
+                  <div className="text-sm font-semibold text-avara-navy">{item.label}</div>
+                  <div className="text-xs text-avara-muted">{item.category}</div>
+                </div>
+                <ArrowRight
+                  className="h-4 w-4 text-avara-muted opacity-0 transition group-hover:translate-x-0.5 group-hover:text-avara-gold group-hover:opacity-100"
+                  aria-hidden="true"
+                />
+              </button>
+            </li>
+          ))
+        )}
+      </ul>
+    </dialog>
   );
 }

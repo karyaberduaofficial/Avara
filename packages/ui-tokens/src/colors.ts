@@ -1,42 +1,43 @@
 /**
- * AVARA Smart Building Ecosystem — Brand & Semantic Color Palette
- * Mode A Operational Precision (Web) + Premium Minimalist Residential (Mobile)
+ * AVARA Smart Building Ecosystem — Modern Luxury Smart Living Color Palette
+ * Warm Ivory + Deep Navy + Muted Champagne Gold + Sage Emerald + Muted Coral
  */
 export const colors = {
   brand: {
-    navy950: '#081121',
-    navy900: '#0F1E36', // Primary brand identity (Deep Navy)
+    navy950: '#091325',
+    navy900: '#0F1E36', // Primary brand anchor (Deep Navy)
     navy800: '#182D4F',
-    navy700: '#244170',
-    gold600: '#9A7839', // Accessible Muted Gold on light surface
-    gold500: '#B89552', // Subtle accent (used sparingly)
-    gold100: '#F6F0E4',
+    navy700: '#26416B',
+    gold600: '#9A7839', // Accessible Muted Gold on light ivory surfaces
+    gold500: '#C5A46D', // Champagne accent on dark surfaces & trims
+    gold200: '#E7D8BC',
+    gold100: '#F7F1E4',
   },
   neutral: {
-    canvas: '#FAFAF9',      // Warm White primary canvas
-    surface: '#FFFFFF',     // Elevated card / table surface
-    surfaceSubtle: '#F5F5F4', // Stone secondary surface
-    border: '#E7E5E4',      // 1px hairline border
-    borderStrong: '#D6D3D1',
-    textPrimary: '#111827',
-    textSecondary: '#4B5563',
-    textMuted: '#6B7280',
+    canvas: '#FAF8F4',        // Warm Ivory primary canvas
+    surface: '#FFFFFF',       // Elevated crisp card / table surface
+    surfaceSubtle: '#F3EFE8', // Soft Warm Beige / Stone secondary surface
+    border: '#E6E0D6',        // 1px refined warm hairline border
+    borderStrong: '#D5CCC0',
+    textPrimary: '#141C2B',   // Deep Charcoal ink
+    textSecondary: '#4A5568',
+    textMuted: '#6C7687',
   },
   semantic: {
     successBg: '#ECFDF3',
     successBorder: '#ABEFC6',
-    successText: '#067647',
-    warningBg: '#FFFAEB',
-    warningBorder: '#FEDF89',
-    warningText: '#B54708',
+    successText: '#0E7454',   // Sage Emerald
+    warningBg: '#FFF9EB',
+    warningBorder: '#FDE09B',
+    warningText: '#A84E08',
     dangerBg: '#FEF3F2',
-    dangerBorder: '#FECDCA',
-    dangerText: '#B42318',
-    infoBg: '#EFF6FF',
-    infoBorder: '#BFDBFE',
-    infoText: '#1D4ED8',
-    neutralBg: '#F3F4F6',
-    neutralBorder: '#D1D5DB',
-    neutralText: '#374151',
+    dangerBorder: '#FBCAC5',
+    dangerText: '#B93228',    // Muted Coral / Crimson
+    infoBg: '#EFF5FC',
+    infoBorder: '#C2D9F5',
+    infoText: '#1D4E89',
+    neutralBg: '#F3F1ED',
+    neutralBorder: '#DDD7CC',
+    neutralText: '#3E4652',
   },
 } as const;

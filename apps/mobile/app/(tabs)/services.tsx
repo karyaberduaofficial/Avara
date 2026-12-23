@@ -1,8 +1,10 @@
+import { Ionicons } from '@expo/vector-icons';
 import { colors, layout } from '@avara/ui-tokens';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  ImageBackground,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -13,6 +15,13 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { mobileApiRequest } from '../../src/lib/api';
+
+const IMG_HERO = require('../../assets/images/hero-residence.jpg');
+const IMG_MEETING = require('../../assets/images/facility-meeting.jpg');
+const IMG_BBQ = require('../../assets/images/facility-bbq-lounge.jpg');
+const IMG_WELLNESS = require('../../assets/images/facility-wellness.jpg');
+const IMG_CCTV_LOBBY = require('../../assets/images/cctv-lobby.jpg');
+const IMG_CCTV_UNIT = require('../../assets/images/cctv-unit-living.jpg');
 
 type ServiceTab =
   | 'packages'
@@ -141,6 +150,42 @@ interface AppConfigEmergency {
   };
 }
 
+const BOOKING_SLOTS = [
+  { id: 't10', label: 'Besok 10:00–12:00', dayOffset: 1, startUtc: '03:00:00.000Z', endUtc: '05:00:00.000Z' },
+  { id: 't14', label: 'Besok 14:00–16:00', dayOffset: 1, startUtc: '07:00:00.000Z', endUtc: '09:00:00.000Z' },
+  { id: 'd2_10', label: 'Lusa 10:00–12:00', dayOffset: 2, startUtc: '03:00:00.000Z', endUtc: '05:00:00.000Z' },
+] as const;
+
+const MAINT_CATS = ['HVAC / AC', 'Plumbing', 'Electrical', 'Smart Lock / IoT'];
+
+function facilityImageFor(code: string, name: string) {
+  const k = `${code} ${name}`.toLowerCase();
+  if (k.includes('bbq') || k.includes('lounge') || k.includes('rooftop') || k.includes('sky')) return IMG_BBQ;
+  if (k.includes('yoga') || k.includes('wellness') || k.includes('gym') || k.includes('studio')) return IMG_WELLNESS;
+  if (k.includes('meet') || k.includes('board') || k.includes('work')) return IMG_MEETING;
+  return IMG_HERO;
+}
+
+function cameraImageFor(cam: MobileCameraItem) {
+  const k = `${cam.cameraCode} ${cam.cameraName} ${cam.privacyZone}`.toLowerCase();
+  if (k.includes('lobby') || cam.privacyZone.startsWith('COMMON')) return IMG_CCTV_LOBBY;
+  if (k.includes('12b')) return IMG_HERO;
+  return IMG_CCTV_UNIT;
+}
+
+function statusPillColors(status: string) {
+  if (['PICKED_UP', 'CONFIRMED', 'COMPLETED', 'RESOLVED', 'CLOSED', 'PAID', 'USED'].includes(status)) {
+    return { bg: colors.semantic.successBg, fg: colors.semantic.successText };
+  }
+  if (['REJECTED', 'CANCELLED', 'OVERDUE', 'EMERGENCY'].includes(status)) {
+    return { bg: colors.semantic.dangerBg, fg: colors.semantic.dangerText };
+  }
+  if (['READY_FOR_PICKUP', 'ACTIVE', 'IN_PROGRESS', 'ASSIGNED'].includes(status)) {
+    return { bg: colors.semantic.infoBg, fg: colors.semantic.infoText };
+  }
+  return { bg: colors.semantic.warningBg, fg: colors.semantic.warningText };
+}
+
 export default function ServicesTabScreen() {
   const [tab, setTab] = useState<ServiceTab>('packages');
   const [loading, setLoading] = useState(true);
@@ -162,12 +207,19 @@ export default function ServicesTabScreen() {
 
   const [facilities, setFacilities] = useState<FacilityItem[]>([]);
   const [bookings, setBookings] = useState<BookingItem[]>([]);
+  const [selectedSlotId, setSelectedSlotId] = useState<string>('t10');
+
   const [cameras, setCameras] = useState<MobileCameraItem[]>([]);
   const [commonCameras, setCommonCameras] = useState<Array<{ id: string; cameraCode: string; cameraName: string }>>([]);
   const [cameraSession, setCameraSession] = useState<MobileCameraSession | null>(null);
   const [footageReason, setFootageReason] = useState('');
+
   const [invoices, setInvoices] = useState<MobileInvoiceItem[]>([]);
-  const [checkoutInfo, setCheckoutInfo] = useState<{ providerReference: string; virtualAccountNumber?: string; amountIdr: number } | null>(null);
+  const [checkoutInfo, setCheckoutInfo] = useState<{
+    providerReference: string;
+    virtualAccountNumber?: string;
+    amountIdr: number;
+  } | null>(null);
 
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
@@ -189,29 +241,42 @@ export default function ServicesTabScreen() {
 
   const loadAll = useCallback(async () => {
     try {
-      const [uRes, pkgRes, tktRes, visRes, facRes, bkRes, annRes, notRes, cfgRes, apRes, camRes, comCamRes, invRes] =
-        await Promise.all([
-          mobileApiRequest<ResidentUnitRel[]>('/resident/units').catch(() => []),
-          mobileApiRequest<PackageItem[]>('/packages').catch(() => []),
-          mobileApiRequest<TicketItem[]>('/maintenance/tickets').catch(() => []),
-          mobileApiRequest<VisitorItem[]>('/visitors/invitations').catch(() => []),
-          mobileApiRequest<FacilityItem[]>('/facilities').catch(() => []),
-          mobileApiRequest<BookingItem[]>('/facility-bookings').catch(() => []),
-          mobileApiRequest<AnnouncementItem[]>('/announcements').catch(() => []),
-          mobileApiRequest<{ items: NotificationItem[]; unreadCount: number }>('/notifications').catch(() => ({
-            items: [],
-            unreadCount: 0,
-          })),
-          mobileApiRequest<AppConfigEmergency>('/app-config', { auth: false }).catch(
-            (): AppConfigEmergency => ({}),
-          ),
-          mobileApiRequest<AccessPointLite[]>('/access/points').catch(() => []),
-          mobileApiRequest<MobileCameraItem[]>('/cctv/cameras').catch(() => []),
-          mobileApiRequest<Array<{ id: string; cameraCode: string; cameraName: string }>>(
-            '/cctv/cameras/requestable-common',
-          ).catch(() => []),
-          mobileApiRequest<MobileInvoiceItem[]>('/billing/invoices').catch(() => []),
-        ]);
+      const [
+        uRes,
+        pkgRes,
+        tktRes,
+        visRes,
+        facRes,
+        bkRes,
+        annRes,
+        notRes,
+        cfgRes,
+        apRes,
+        camRes,
+        comCamRes,
+        invRes,
+      ] = await Promise.all([
+        mobileApiRequest<ResidentUnitRel[]>('/resident/units').catch(() => []),
+        mobileApiRequest<PackageItem[]>('/packages').catch(() => []),
+        mobileApiRequest<TicketItem[]>('/maintenance/tickets').catch(() => []),
+        mobileApiRequest<VisitorItem[]>('/visitors/invitations').catch(() => []),
+        mobileApiRequest<FacilityItem[]>('/facilities').catch(() => []),
+        mobileApiRequest<BookingItem[]>('/facility-bookings').catch(() => []),
+        mobileApiRequest<AnnouncementItem[]>('/announcements').catch(() => []),
+        mobileApiRequest<{ items: NotificationItem[]; unreadCount: number }>('/notifications').catch(() => ({
+          items: [],
+          unreadCount: 0,
+        })),
+        mobileApiRequest<AppConfigEmergency>('/app-config', { auth: false }).catch(
+          (): AppConfigEmergency => ({}),
+        ),
+        mobileApiRequest<AccessPointLite[]>('/access/points').catch(() => []),
+        mobileApiRequest<MobileCameraItem[]>('/cctv/cameras').catch(() => []),
+        mobileApiRequest<Array<{ id: string; cameraCode: string; cameraName: string }>>(
+          '/cctv/cameras/requestable-common',
+        ).catch(() => []),
+        mobileApiRequest<MobileInvoiceItem[]>('/billing/invoices').catch(() => []),
+      ]);
 
       if (uRes.length > 0 && !selectedUnitId) {
         setSelectedUnitId(uRes[0]!.unit.id);
@@ -331,23 +396,23 @@ export default function ServicesTabScreen() {
     }
   }
 
-  async function handleQuickBookFacility(facilityId: string) {
+  async function handleBookFacility(facilityId: string) {
     if (!selectedUnitId) return;
+    const slot = BOOKING_SLOTS.find((s) => s.id === selectedSlotId) ?? BOOKING_SLOTS[0];
     setBusy(true);
     try {
-      // Book tomorrow 10:00–12:00 WIB (03:00–05:00 UTC)
-      const tomorrow = new Date(Date.now() + 24 * 3600_000).toISOString().slice(0, 10);
+      const targetDate = new Date(Date.now() + slot.dayOffset * 24 * 3600_000).toISOString().slice(0, 10);
       await mobileApiRequest('/facility-bookings', {
         method: 'POST',
         body: JSON.stringify({
           facilityId,
           unitId: selectedUnitId,
-          startsAtUtc: `${tomorrow}T03:00:00.000Z`,
-          endsAtUtc: `${tomorrow}T05:00:00.000Z`,
+          startsAtUtc: `${targetDate}T${slot.startUtc}`,
+          endsAtUtc: `${targetDate}T${slot.endUtc}`,
           guestCount: 2,
         }),
       });
-      Alert.alert('Booking Tersimpan', `Slot besok (${tomorrow}) 10:00–12:00 WIB berhasil dipesan.`);
+      Alert.alert('Booking Tersimpan', `Slot ${slot.label} WIB (${targetDate}) berhasil dipesan.`);
       await loadAll();
     } catch (err) {
       Alert.alert('Booking Gagal / Konflik', err instanceof Error ? err.message : 'Slot tidak tersedia.');
@@ -450,7 +515,10 @@ export default function ServicesTabScreen() {
         body: JSON.stringify({ method: 'VIRTUAL_ACCOUNT_SANDBOX' }),
       });
       setCheckoutInfo(res.checkout);
-      Alert.alert('VA Sandbox Terbit', `Virtual Account Sandbox: ${res.checkout.virtualAccountNumber ?? res.checkout.providerReference}`);
+      Alert.alert(
+        'VA Sandbox Terbit',
+        `Virtual Account Sandbox: ${res.checkout.virtualAccountNumber ?? res.checkout.providerReference}`,
+      );
       await loadAll();
     } catch (err) {
       Alert.alert('Gagal Pembayaran', err instanceof Error ? err.message : 'Terjadi kesalahan.');
@@ -459,15 +527,15 @@ export default function ServicesTabScreen() {
     }
   }
 
-  const tabs: Array<{ id: ServiceTab; label: string }> = [
-    { id: 'packages', label: 'Paket' },
-    { id: 'maintenance', label: 'Maintenance' },
-    { id: 'visitors', label: 'Tamu' },
-    { id: 'facilities', label: 'Fasilitas' },
-    { id: 'cctv', label: 'CCTV Privat' },
-    { id: 'billing', label: 'Tagihan' },
-    { id: 'inbox', label: `Inbox (${unreadCount})` },
-    { id: 'emergency', label: 'Darurat' },
+  const tabs: Array<{ id: ServiceTab; label: string; icon: keyof typeof Ionicons.glyphMap }> = [
+    { id: 'packages', label: 'Paket', icon: 'cube-outline' },
+    { id: 'facilities', label: 'Fasilitas', icon: 'calendar-outline' },
+    { id: 'visitors', label: 'Tamu', icon: 'people-outline' },
+    { id: 'maintenance', label: 'Maintenance', icon: 'construct-outline' },
+    { id: 'cctv', label: 'CCTV Privat', icon: 'videocam-outline' },
+    { id: 'billing', label: 'Tagihan', icon: 'card-outline' },
+    { id: 'inbox', label: `Inbox (${unreadCount})`, icon: 'notifications-outline' },
+    { id: 'emergency', label: 'Darurat', icon: 'warning-outline' },
   ];
 
   return (
@@ -484,228 +552,400 @@ export default function ServicesTabScreen() {
           />
         }
       >
-        <Text style={styles.heading}>Building Services</Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabRow}>
-          {tabs.map((t) => (
-            <Pressable
-              key={t.id}
-              onPress={() => setTab(t.id)}
-              style={[styles.tabPill, tab === t.id && styles.tabPillActive]}
-            >
-              <Text style={[styles.tabText, tab === t.id && styles.tabTextActive]}>{t.label}</Text>
-            </Pressable>
-          ))}
+        <View>
+          <Text style={styles.overline}>RESIDENT CONCIERGE</Text>
+          <Text style={styles.heading}>Layanan Gedung</Text>
+        </View>
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.tabRow}
+        >
+          {tabs.map((t) => {
+            const active = tab === t.id;
+            return (
+              <Pressable
+                key={t.id}
+                onPress={() => setTab(t.id)}
+                style={[styles.tabPill, active && styles.tabPillActive]}
+              >
+                <Ionicons
+                  name={t.icon}
+                  size={15}
+                  color={active ? colors.brand.gold200 : colors.brand.navy900}
+                />
+                <Text style={[styles.tabText, active && styles.tabTextActive]}>{t.label}</Text>
+              </Pressable>
+            );
+          })}
         </ScrollView>
 
         {loading ? (
-          <ActivityIndicator color={colors.brand.navy900} style={{ marginTop: 24 }} />
+          <ActivityIndicator color={colors.brand.navy900} style={{ marginTop: 28 }} />
         ) : (
           <>
+            {/* PACKAGES */}
             {tab === 'packages' && (
               <View style={styles.section}>
                 {pickupQr && (
-                  <View style={styles.highlightBox}>
-                    <Text style={styles.cardTitle}>QR One-Time Pickup Aktif</Text>
-                    <Text style={styles.monoToken}>{pickupQr.payload}</Text>
-                    <Text style={styles.meta}>Tunjukkan ke Resepsionis. Berlaku 1x pakai.</Text>
+                  <View style={styles.qrPassCard}>
+                    <Text style={styles.qrOverline}>QR ONE-TIME PICKUP AKTIF</Text>
+                    <View style={styles.qrWhiteBox}>
+                      <Ionicons name="qr-code" size={68} color={colors.brand.navy900} />
+                      <Text style={styles.monoTokenDark}>{pickupQr.payload}</Text>
+                    </View>
+                    <Text style={styles.qrPassHint}>
+                      Tunjukkan ke Resepsionis AVARA Residence. Token berlaku 1 kali serah terima.
+                    </Text>
                   </View>
                 )}
+
                 {packages.length === 0 ? (
-                  <Text style={styles.meta}>Belum ada paket masuk untuk unit Anda.</Text>
+                  <View style={styles.emptyCard}>
+                    <Ionicons name="cube-outline" size={28} color={colors.neutral.textMuted} />
+                    <Text style={styles.meta}>Belum ada paket masuk untuk unit Anda.</Text>
+                  </View>
                 ) : (
-                  packages.map((p) => (
-                    <View key={p.id} style={styles.card}>
-                      <View style={styles.rowBetween}>
-                        <Text style={styles.cardTitle}>{p.courier}</Text>
-                        <Text style={styles.badge}>{p.status}</Text>
+                  packages.map((p) => {
+                    const pill = statusPillColors(p.status);
+                    return (
+                      <View key={p.id} style={styles.card}>
+                        <View style={styles.rowBetween}>
+                          <View style={styles.rowGap}>
+                            <View style={styles.iconGoldCircle}>
+                              <Ionicons name="cube" size={18} color={colors.brand.gold600} />
+                            </View>
+                            <View>
+                              <Text style={styles.cardTitle}>{p.courier}</Text>
+                              <Text style={styles.meta}>
+                                Unit {p.unit.unitCode} · {p.recipientName}
+                              </Text>
+                            </View>
+                          </View>
+                          <View style={[styles.badgePill, { backgroundColor: pill.bg }]}>
+                            <Text style={[styles.badgePillText, { color: pill.fg }]}>
+                              {p.status}
+                            </Text>
+                          </View>
+                        </View>
+                        {p.trackingNumber ? (
+                          <Text style={styles.monoMeta}>Resi: {p.trackingNumber}</Text>
+                        ) : null}
+                        {p.status !== 'PICKED_UP' && (
+                          <Pressable
+                            disabled={busy}
+                            onPress={() => void handleIssuePickupQr(p.id)}
+                            style={styles.primaryBtn}
+                          >
+                            <Ionicons name="qr-code-outline" size={16} color={colors.brand.gold200} />
+                            <Text style={styles.primaryBtnText}>Terbitkan QR One-Time Pickup</Text>
+                          </Pressable>
+                        )}
                       </View>
-                      <Text style={styles.body}>
-                        Penerima: {p.recipientName} · Unit {p.unit.unitCode}
-                      </Text>
-                      {p.status !== 'PICKED_UP' && (
+                    );
+                  })
+                )}
+              </View>
+            )}
+
+            {/* FACILITIES (HIGH-RES PHOTO CARDS + INTUITIVE SLOT CHIPS) */}
+            {tab === 'facilities' && (
+              <View style={styles.section}>
+                <View style={styles.card}>
+                  <Text style={styles.cardTitle}>Pilih Slot Jadwal Pemesanan</Text>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={{ gap: 8, paddingTop: 4 }}
+                  >
+                    {BOOKING_SLOTS.map((slot) => {
+                      const active = selectedSlotId === slot.id;
+                      return (
                         <Pressable
-                          disabled={busy}
-                          onPress={() => void handleIssuePickupQr(p.id)}
-                          style={styles.primaryBtn}
+                          key={slot.id}
+                          onPress={() => setSelectedSlotId(slot.id)}
+                          style={[styles.chip, active && styles.chipActive]}
                         >
-                          <Text style={styles.primaryBtnText}>Terbitkan QR One-Time Pickup</Text>
+                          <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                            {slot.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+                </View>
+
+                {facilities.map((f) => (
+                  <View key={f.id} style={styles.photoCard}>
+                    <ImageBackground
+                      source={facilityImageFor(f.code, f.name)}
+                      style={styles.photoHero}
+                      resizeMode="cover"
+                    >
+                      <View style={styles.photoScrim}>
+                        <View style={styles.rowBetween}>
+                          <View style={styles.photoTag}>
+                            <Text style={styles.photoTagText}>
+                              {f.requiresApproval ? 'PERLU APPROVAL' : 'AUTO-CONFIRM'}
+                            </Text>
+                          </View>
+                          <View style={styles.priceBadge}>
+                            <Text style={styles.priceBadgeText}>
+                              {f.hourlyRateIdr === 0
+                                ? 'GRATIS'
+                                : `Rp ${f.hourlyRateIdr.toLocaleString('id-ID')}/jam`}
+                            </Text>
+                          </View>
+                        </View>
+                        <View>
+                          <Text style={styles.photoTitle}>{f.name}</Text>
+                          <Text style={styles.photoSub}>
+                            Kapasitas {f.capacity} orang · {f.openTime}–{f.closeTime} WIB
+                          </Text>
+                        </View>
+                      </View>
+                    </ImageBackground>
+
+                    <View style={styles.photoBody}>
+                      <Pressable
+                        disabled={busy}
+                        onPress={() => void handleBookFacility(f.id)}
+                        style={styles.primaryBtn}
+                      >
+                        <Ionicons name="calendar" size={16} color={colors.brand.gold200} />
+                        <Text style={styles.primaryBtnText}>
+                          Pesan ({BOOKING_SLOTS.find((s) => s.id === selectedSlotId)?.label})
+                        </Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                ))}
+
+                {bookings.length > 0 && <Text style={styles.subTitle}>Riwayat Reservasi Anda</Text>}
+                {bookings.map((b) => {
+                  const pill = statusPillColors(b.status);
+                  return (
+                    <View key={b.id} style={styles.card}>
+                      <View style={styles.rowBetween}>
+                        <Text style={styles.cardTitle}>{b.facility.name}</Text>
+                        <View style={[styles.badgePill, { backgroundColor: pill.bg }]}>
+                          <Text style={[styles.badgePillText, { color: pill.fg }]}>{b.status}</Text>
+                        </View>
+                      </View>
+                      <Text style={styles.meta}>
+                        Tarif Snapshot: Rp {b.totalAmountSnapshotIdr.toLocaleString('id-ID')}
+                      </Text>
+                      {(b.status === 'PENDING' || b.status === 'CONFIRMED') && (
+                        <Pressable onPress={() => void handleCancelBooking(b.id)} style={styles.dangerBtn}>
+                          <Text style={styles.dangerBtnText}>Batalkan Reservasi</Text>
                         </Pressable>
                       )}
                     </View>
-                  ))
-                )}
+                  );
+                })}
               </View>
             )}
 
-            {tab === 'maintenance' && (
-              <View style={styles.section}>
-                <View style={styles.card}>
-                  <Text style={styles.cardTitle}>Buat Laporan Maintenance</Text>
-                  <TextInput
-                    style={styles.input}
-                    value={ticketCat}
-                    onChangeText={setTicketCat}
-                    placeholder="Kategori (mis. HVAC / AC, Plumbing)"
-                  />
-                  <TextInput
-                    style={[styles.input, { height: 72, textAlignVertical: 'top' }]}
-                    multiline
-                    value={ticketDesc}
-                    onChangeText={setTicketDesc}
-                    placeholder="Jelaskan kendala minimal 10 karakter..."
-                  />
-                  <Pressable disabled={busy} onPress={() => void handleCreateTicket()} style={styles.primaryBtn}>
-                    <Text style={styles.primaryBtnText}>Kirim Tiket</Text>
-                  </Pressable>
-                </View>
-
-                {tickets.map((t) => (
-                  <View key={t.id} style={styles.card}>
-                    <View style={styles.rowBetween}>
-                      <Text style={styles.cardTitle}>{t.ticketNumber}</Text>
-                      <Text style={styles.badge}>{t.status}</Text>
-                    </View>
-                    <Text style={styles.body}>{t.category} — {t.description}</Text>
-                  </View>
-                ))}
-              </View>
-            )}
-
+            {/* VISITORS */}
             {tab === 'visitors' && (
               <View style={styles.section}>
                 <View style={styles.card}>
-                  <Text style={styles.cardTitle}>Undang Tamu (QR Terbatas Lobby)</Text>
+                  <Text style={styles.cardTitle}>Undang Pengunjung (QR Area Lobby)</Text>
                   <Text style={styles.meta}>
-                    Akses masuk gedung tidak otomatis memberikan akses pintu unit (FR-TMP-003).
+                    Akses masuk Lobby tidak otomatis memberikan akses pintu unit privat.
                   </Text>
                   <TextInput
                     style={styles.input}
                     value={visitorName}
                     onChangeText={setVisitorName}
                     placeholder="Nama Lengkap Tamu"
+                    placeholderTextColor={colors.neutral.textMuted}
                   />
                   <TextInput
                     style={styles.input}
                     value={visitorContact}
                     onChangeText={setVisitorContact}
-                    placeholder="No. Telepon Tamu"
+                    placeholder="Nomor Telepon Tamu"
+                    placeholderTextColor={colors.neutral.textMuted}
                     keyboardType="phone-pad"
                   />
-                  <Pressable disabled={busy} onPress={() => void handleCreateVisitor()} style={styles.primaryBtn}>
+                  <Pressable
+                    disabled={busy}
+                    onPress={() => void handleCreateVisitor()}
+                    style={styles.primaryBtn}
+                  >
+                    <Ionicons name="person-add-outline" size={16} color={colors.brand.gold200} />
                     <Text style={styles.primaryBtnText}>Terbitkan Undangan QR Tamu</Text>
                   </Pressable>
                   {visitorQr && (
-                    <View style={styles.highlightBox}>
-                      <Text style={styles.meta}>Token QR Tamu (bagikan ke tamu):</Text>
-                      <Text style={styles.monoToken}>{visitorQr}</Text>
+                    <View style={styles.qrPassCard}>
+                      <Text style={styles.qrOverline}>VISITOR QR PASS · LOBBY ONLY</Text>
+                      <View style={styles.qrWhiteBox}>
+                        <Ionicons name="qr-code" size={62} color={colors.brand.navy900} />
+                        <Text style={styles.monoTokenDark}>{visitorQr}</Text>
+                      </View>
                     </View>
                   )}
                 </View>
 
-                {visitors.map((v) => (
-                  <View key={v.id} style={styles.card}>
-                    <View style={styles.rowBetween}>
-                      <Text style={styles.cardTitle}>{v.visitorName}</Text>
-                      <Text style={styles.badge}>{v.status}</Text>
-                    </View>
-                    <Text style={styles.meta}>
-                      {v.visitorType} · Pemakaian {v.usedCount}/{v.maxUses}
-                    </Text>
-                    {v.status === 'ACTIVE' && (
-                      <Pressable onPress={() => void handleCancelVisitor(v.id)} style={styles.dangerBtn}>
-                        <Text style={styles.dangerBtnText}>Batalkan Undangan</Text>
-                      </Pressable>
-                    )}
-                  </View>
-                ))}
-              </View>
-            )}
-
-            {tab === 'facilities' && (
-              <View style={styles.section}>
-                {facilities.map((f) => (
-                  <View key={f.id} style={styles.card}>
-                    <View style={styles.rowBetween}>
-                      <Text style={styles.cardTitle}>{f.name}</Text>
-                      <Text style={styles.badge}>
-                        {f.hourlyRateIdr === 0 ? 'GRATIS' : `Rp ${f.hourlyRateIdr.toLocaleString('id-ID')}/jam`}
+                {visitors.map((v) => {
+                  const pill = statusPillColors(v.status);
+                  return (
+                    <View key={v.id} style={styles.card}>
+                      <View style={styles.rowBetween}>
+                        <Text style={styles.cardTitle}>{v.visitorName}</Text>
+                        <View style={[styles.badgePill, { backgroundColor: pill.bg }]}>
+                          <Text style={[styles.badgePillText, { color: pill.fg }]}>{v.status}</Text>
+                        </View>
+                      </View>
+                      <Text style={styles.meta}>
+                        {v.visitorType} · Kuota {v.usedCount}/{v.maxUses}
                       </Text>
+                      {v.status === 'ACTIVE' && (
+                        <Pressable onPress={() => void handleCancelVisitor(v.id)} style={styles.dangerBtn}>
+                          <Text style={styles.dangerBtnText}>Batalkan Undangan</Text>
+                        </Pressable>
+                      )}
                     </View>
-                    <Text style={styles.meta}>
-                      Kapasitas {f.capacity} · {f.openTime}–{f.closeTime} WIB ·{' '}
-                      {f.requiresApproval ? 'Perlu Approval' : 'Konfirmasi Otomatis'}
-                    </Text>
-                    <Pressable
-                      disabled={busy}
-                      onPress={() => void handleQuickBookFacility(f.id)}
-                      style={styles.primaryBtn}
-                    >
-                      <Text style={styles.primaryBtnText}>Pesan Besok 10:00–12:00 WIB</Text>
-                    </Pressable>
-                  </View>
-                ))}
-                {bookings.map((b) => (
-                  <View key={b.id} style={styles.card}>
-                    <View style={styles.rowBetween}>
-                      <Text style={styles.cardTitle}>{b.facility.name}</Text>
-                      <Text style={styles.badge}>{b.status}</Text>
-                    </View>
-                    <Text style={styles.meta}>
-                      Snapshot Biaya: Rp {b.totalAmountSnapshotIdr.toLocaleString('id-ID')}
-                    </Text>
-                    {(b.status === 'PENDING' || b.status === 'CONFIRMED') && (
-                      <Pressable onPress={() => void handleCancelBooking(b.id)} style={styles.dangerBtn}>
-                        <Text style={styles.dangerBtnText}>Batalkan Reservasi</Text>
-                      </Pressable>
-                    )}
-                  </View>
-                ))}
+                  );
+                })}
               </View>
             )}
 
+            {/* MAINTENANCE */}
+            {tab === 'maintenance' && (
+              <View style={styles.section}>
+                <View style={styles.card}>
+                  <Text style={styles.cardTitle}>Laporkan Kerusakan / Maintenance</Text>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={{ gap: 6, paddingVertical: 4 }}
+                  >
+                    {MAINT_CATS.map((cat) => (
+                      <Pressable
+                        key={cat}
+                        onPress={() => setTicketCat(cat)}
+                        style={[styles.chip, ticketCat === cat && styles.chipActive]}
+                      >
+                        <Text style={[styles.chipText, ticketCat === cat && styles.chipTextActive]}>
+                          {cat}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </ScrollView>
+                  <TextInput
+                    style={[styles.input, { height: 84, textAlignVertical: 'top', paddingTop: 10 }]}
+                    multiline
+                    value={ticketDesc}
+                    onChangeText={setTicketDesc}
+                    placeholder="Jelaskan kendala minimal 10 karakter..."
+                    placeholderTextColor={colors.neutral.textMuted}
+                  />
+                  <Pressable
+                    disabled={busy}
+                    onPress={() => void handleCreateTicket()}
+                    style={styles.primaryBtn}
+                  >
+                    <Ionicons name="send" size={15} color={colors.brand.gold200} />
+                    <Text style={styles.primaryBtnText}>Kirim Tiket Maintenance</Text>
+                  </Pressable>
+                </View>
+
+                {tickets.map((t) => {
+                  const pill = statusPillColors(t.status);
+                  return (
+                    <View key={t.id} style={styles.timelineCard}>
+                      <View style={styles.timelineAccent} />
+                      <View style={{ flex: 1, gap: 4 }}>
+                        <View style={styles.rowBetween}>
+                          <Text style={styles.cardTitle}>{t.ticketNumber}</Text>
+                          <View style={[styles.badgePill, { backgroundColor: pill.bg }]}>
+                            <Text style={[styles.badgePillText, { color: pill.fg }]}>{t.status}</Text>
+                          </View>
+                        </View>
+                        <Text style={styles.meta}>
+                          {t.category} · Prioritas {t.priority}
+                        </Text>
+                        <Text style={styles.body}>{t.description}</Text>
+                      </View>
+                    </View>
+                  );
+                })}
+              </View>
+            )}
+
+            {/* CCTV PRIVAT (REALISTIC THUMBNAILS + PERMANENT DEMO FOOTAGE WATERMARK) */}
             {tab === 'cctv' && (
               <View style={styles.section}>
                 <View style={styles.dangerBox}>
-                  <Text style={styles.dangerTitle}>Protected Demo Mode (FR-CCTV-004..008)</Text>
+                  <Text style={styles.dangerTitle}>Protected Demo Mode · Privasi Ketat</Text>
                   <Text style={styles.dangerBody}>
-                    Anda hanya dapat melihat kamera privat unit aktif Anda. CCTV area umum terbatas memerlukan persetujuan Permintaan Rekaman. Semua pemutaran bertanda DEMO FOOTAGE (bukan live stream).
+                    Anda hanya dapat mengakses kamera privat unit aktif Anda. Seluruh media bertanda
+                    permanen DEMO FOOTAGE (bukan live stream).
                   </Text>
                 </View>
 
                 {cameraSession && (
-                  <View style={styles.highlightBox}>
-                    <Text style={styles.dangerTitle}>{cameraSession.overlayLabel}</Text>
-                    <Text style={styles.cardTitle}>
+                  <View style={styles.qrPassCard}>
+                    <View style={styles.demoWatermarkPill}>
+                      <Text style={styles.demoWatermarkText}>{cameraSession.overlayLabel}</Text>
+                    </View>
+                    <Text style={styles.photoTitle}>
                       {cameraSession.cameraCode} — {cameraSession.cameraName}
                     </Text>
-                    <Text style={styles.meta}>
-                      Mode: {cameraSession.integrationMode} · Signed URL TTL {cameraSession.expiresInSeconds}s
+                    <Text style={styles.photoSub}>
+                      Mode: {cameraSession.integrationMode} · Signed TTL {cameraSession.expiresInSeconds}s
                     </Text>
-                    <Text numberOfLines={2} style={styles.monoToken}>
-                      {cameraSession.streamUrl}
-                    </Text>
+                    <View style={styles.qrWhiteBox}>
+                      <Text numberOfLines={2} style={styles.monoTokenDark}>
+                        {cameraSession.streamUrl}
+                      </Text>
+                    </View>
                   </View>
                 )}
 
                 {cameras.length === 0 ? (
-                  <Text style={styles.meta}>Tidak ada kamera privat yang dapat diakses pada unit Anda.</Text>
+                  <View style={styles.emptyCard}>
+                    <Ionicons name="lock-closed-outline" size={26} color={colors.neutral.textMuted} />
+                    <Text style={styles.meta}>
+                      Tidak ada kamera privat yang dapat diakses pada unit Anda saat ini.
+                    </Text>
+                  </View>
                 ) : (
                   cameras.map((cam) => (
-                    <View key={cam.id} style={styles.card}>
-                      <View style={styles.rowBetween}>
-                        <Text style={styles.cardTitle}>{cam.cameraName}</Text>
-                        <Text style={styles.badge}>DEMO FOOTAGE</Text>
-                      </View>
-                      <Text style={styles.meta}>
-                        {cam.cameraCode} · Zona: {cam.privacyZone}
-                      </Text>
-                      <Pressable
-                        disabled={busy}
-                        onPress={() => void handleOpenCameraSession(cam.id)}
-                        style={styles.primaryBtn}
+                    <View key={cam.id} style={styles.photoCard}>
+                      <ImageBackground
+                        source={cameraImageFor(cam)}
+                        style={styles.photoHero}
+                        resizeMode="cover"
                       >
-                        <Text style={styles.primaryBtnText}>Buka Sesi Signed Demo Footage</Text>
-                      </Pressable>
+                        <View style={styles.photoScrim}>
+                          <View style={styles.rowBetween}>
+                            <View style={styles.photoTag}>
+                              <Text style={styles.photoTagText}>{cam.cameraCode}</Text>
+                            </View>
+                            <View style={styles.demoWatermarkPill}>
+                              <Text style={styles.demoWatermarkText}>DEMO FOOTAGE</Text>
+                            </View>
+                          </View>
+                          <View>
+                            <Text style={styles.photoTitle}>{cam.cameraName}</Text>
+                            <Text style={styles.photoSub}>Zona: {cam.privacyZone}</Text>
+                          </View>
+                        </View>
+                      </ImageBackground>
+                      <View style={styles.photoBody}>
+                        <Pressable
+                          disabled={busy}
+                          onPress={() => void handleOpenCameraSession(cam.id)}
+                          style={styles.primaryBtn}
+                        >
+                          <Ionicons name="play-circle" size={18} color={colors.brand.gold200} />
+                          <Text style={styles.primaryBtnText}>Buka Sesi Signed Demo Footage</Text>
+                        </Pressable>
+                      </View>
                     </View>
                   ))
                 )}
@@ -713,80 +953,116 @@ export default function ServicesTabScreen() {
                 <View style={styles.card}>
                   <Text style={styles.cardTitle}>Ajukan Permintaan Rekaman Area Umum</Text>
                   <TextInput
-                    style={[styles.input, { height: 70, textAlignVertical: 'top' }]}
+                    style={[styles.input, { height: 74, textAlignVertical: 'top', paddingTop: 10 }]}
                     multiline
                     value={footageReason}
                     onChangeText={setFootageReason}
                     placeholder="Jelaskan alasan/insiden (minimal 10 karakter)..."
+                    placeholderTextColor={colors.neutral.textMuted}
                   />
-                  <Pressable disabled={busy} onPress={() => void handleRequestCommonFootage()} style={styles.primaryBtn}>
+                  <Pressable
+                    disabled={busy}
+                    onPress={() => void handleRequestCommonFootage()}
+                    style={styles.primaryBtn}
+                  >
                     <Text style={styles.primaryBtnText}>Kirim Permintaan Rekaman</Text>
                   </Pressable>
                 </View>
               </View>
             )}
 
+            {/* BILLING */}
             {tab === 'billing' && (
               <View style={styles.section}>
                 {checkoutInfo && (
-                  <View style={styles.highlightBox}>
-                    <Text style={styles.cardTitle}>Virtual Account Sandbox (SIMULATED)</Text>
-                    <Text style={styles.monoToken}>
-                      {checkoutInfo.virtualAccountNumber ?? checkoutInfo.providerReference}
-                    </Text>
-                    <Text style={styles.meta}>
-                      Ref: {checkoutInfo.providerReference} · Nominal Rp {checkoutInfo.amountIdr.toLocaleString('id-ID')}
+                  <View style={styles.qrPassCard}>
+                    <Text style={styles.qrOverline}>VIRTUAL ACCOUNT SANDBOX (SIMULATED)</Text>
+                    <View style={styles.qrWhiteBox}>
+                      <Text style={styles.monoTokenDark}>
+                        {checkoutInfo.virtualAccountNumber ?? checkoutInfo.providerReference}
+                      </Text>
+                    </View>
+                    <Text style={styles.qrPassHint}>
+                      Ref: {checkoutInfo.providerReference} · Rp{' '}
+                      {checkoutInfo.amountIdr.toLocaleString('id-ID')}
                     </Text>
                   </View>
                 )}
+
                 {invoices.length === 0 ? (
-                  <Text style={styles.meta}>Belum ada tagihan pada akun Anda.</Text>
+                  <View style={styles.emptyCard}>
+                    <Ionicons name="receipt-outline" size={26} color={colors.neutral.textMuted} />
+                    <Text style={styles.meta}>Belum ada tagihan pada akun Anda.</Text>
+                  </View>
                 ) : (
-                  invoices.map((inv) => (
-                    <View key={inv.id} style={styles.card}>
-                      <View style={styles.rowBetween}>
-                        <Text style={styles.cardTitle}>{inv.invoiceNumber}</Text>
-                        <Text style={styles.badge}>{inv.status}</Text>
-                      </View>
-                      <Text style={styles.meta}>
-                        Periode {inv.billingPeriod} · Sisa Rp {inv.remainingAmountIdr.toLocaleString('id-ID')} / Total Rp{' '}
-                        {inv.totalAmountIdr.toLocaleString('id-ID')}
-                      </Text>
-                      {inv.items.map((it) => (
-                        <Text key={it.id} style={styles.body}>
-                          • {it.description}: Rp {it.amountIdr.toLocaleString('id-ID')}
+                  invoices.map((inv) => {
+                    const pill = statusPillColors(inv.status);
+                    return (
+                      <View key={inv.id} style={styles.card}>
+                        <View style={styles.rowBetween}>
+                          <Text style={styles.cardTitle}>{inv.invoiceNumber}</Text>
+                          <View style={[styles.badgePill, { backgroundColor: pill.bg }]}>
+                            <Text style={[styles.badgePillText, { color: pill.fg }]}>
+                              {inv.status}
+                            </Text>
+                          </View>
+                        </View>
+                        <Text style={styles.meta}>
+                          Periode {inv.billingPeriod} · Sisa Rp{' '}
+                          {inv.remainingAmountIdr.toLocaleString('id-ID')} / Total Rp{' '}
+                          {inv.totalAmountIdr.toLocaleString('id-ID')}
                         </Text>
-                      ))}
-                      {inv.remainingAmountIdr > 0 && (
-                        <Pressable
-                          disabled={busy}
-                          onPress={() => void handleInitiateSandboxPay(inv.id)}
-                          style={styles.primaryBtn}
-                        >
-                          <Text style={styles.primaryBtnText}>Bayar via Sandbox VA</Text>
-                        </Pressable>
-                      )}
-                    </View>
-                  ))
+                        <View style={styles.lineItemsBox}>
+                          {inv.items.map((it) => (
+                            <View key={it.id} style={styles.rowBetween}>
+                              <Text style={styles.body}>{it.description}</Text>
+                              <Text style={styles.monoMeta}>
+                                Rp {it.amountIdr.toLocaleString('id-ID')}
+                              </Text>
+                            </View>
+                          ))}
+                        </View>
+                        {inv.remainingAmountIdr > 0 && (
+                          <Pressable
+                            disabled={busy}
+                            onPress={() => void handleInitiateSandboxPay(inv.id)}
+                            style={styles.primaryBtn}
+                          >
+                            <Ionicons name="card" size={16} color={colors.brand.gold200} />
+                            <Text style={styles.primaryBtnText}>Bayar via Sandbox VA</Text>
+                          </Pressable>
+                        )}
+                      </View>
+                    );
+                  })
                 )}
               </View>
             )}
 
+            {/* INBOX */}
             {tab === 'inbox' && (
               <View style={styles.section}>
                 <Text style={styles.subTitle}>Pengumuman Gedung</Text>
-                {announcements.map((a) => (
-                  <View key={a.id} style={styles.card}>
-                    <View style={styles.rowBetween}>
-                      <Text style={styles.cardTitle}>{a.title}</Text>
-                      <Text style={styles.badge}>{a.priority}</Text>
+                {announcements.map((a) => {
+                  const pill = statusPillColors(a.priority);
+                  return (
+                    <View key={a.id} style={styles.card}>
+                      <View style={styles.rowBetween}>
+                        <Text style={styles.cardTitle}>{a.title}</Text>
+                        <View style={[styles.badgePill, { backgroundColor: pill.bg }]}>
+                          <Text style={[styles.badgePillText, { color: pill.fg }]}>{a.priority}</Text>
+                        </View>
+                      </View>
+                      <Text style={styles.body}>{a.body}</Text>
                     </View>
-                    <Text style={styles.body}>{a.body}</Text>
-                  </View>
-                ))}
+                  );
+                })}
                 <Text style={styles.subTitle}>Notifikasi Saya</Text>
                 {notifications.map((n) => (
-                  <View key={n.id} style={styles.card}>
+                  <View
+                    key={n.id}
+                    style={[styles.card, !n.readAt && { borderColor: colors.brand.gold200 }]}
+                  >
                     <Text style={styles.cardTitle}>{n.title}</Text>
                     <Text style={styles.body}>{n.body}</Text>
                   </View>
@@ -794,6 +1070,7 @@ export default function ServicesTabScreen() {
               </View>
             )}
 
+            {/* EMERGENCY */}
             {tab === 'emergency' && (
               <View style={styles.section}>
                 <View style={styles.dangerBox}>
@@ -809,21 +1086,29 @@ export default function ServicesTabScreen() {
                     value={incCategory}
                     onChangeText={setIncCategory}
                     placeholder="Kategori insiden"
+                    placeholderTextColor={colors.neutral.textMuted}
                   />
                   <TextInput
                     style={styles.input}
                     value={incLocation}
                     onChangeText={setIncLocation}
                     placeholder="Lokasi kejadian"
+                    placeholderTextColor={colors.neutral.textMuted}
                   />
                   <TextInput
-                    style={[styles.input, { height: 72, textAlignVertical: 'top' }]}
+                    style={[styles.input, { height: 84, textAlignVertical: 'top', paddingTop: 10 }]}
                     multiline
                     value={incDesc}
                     onChangeText={setIncDesc}
                     placeholder="Jelaskan kondisi darurat / gangguan keamanan..."
+                    placeholderTextColor={colors.neutral.textMuted}
                   />
-                  <Pressable disabled={busy} onPress={() => void handleReportIncident()} style={styles.dangerSolidBtn}>
+                  <Pressable
+                    disabled={busy}
+                    onPress={() => void handleReportIncident()}
+                    style={styles.dangerSolidBtn}
+                  >
+                    <Ionicons name="shield" size={16} color="#FFFFFF" />
                     <Text style={styles.primaryBtnText}>Kirim Laporan Insiden</Text>
                   </Pressable>
                 </View>
@@ -839,20 +1124,28 @@ export default function ServicesTabScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.neutral.canvas },
   container: { padding: layout.spacing.lg, gap: 14, paddingBottom: 40 },
-  heading: { color: colors.brand.navy900, fontSize: 20, fontWeight: '700' },
-  subTitle: { color: colors.brand.navy900, fontSize: 14, fontWeight: '700', marginTop: 4 },
+  overline: {
+    color: colors.brand.gold600,
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 1.3,
+  },
+  heading: { color: colors.brand.navy900, fontSize: 22, fontWeight: '800', marginTop: 2 },
+  subTitle: { color: colors.brand.navy900, fontSize: 14, fontWeight: '800', marginTop: 4 },
   tabRow: { gap: 8, paddingVertical: 4 },
   tabPill: {
-    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 42,
     paddingHorizontal: 14,
-    justifyContent: 'center',
     borderRadius: 999,
     borderWidth: 1,
     borderColor: colors.neutral.border,
     backgroundColor: colors.neutral.surface,
   },
   tabPillActive: { backgroundColor: colors.brand.navy900, borderColor: colors.brand.navy900 },
-  tabText: { color: colors.neutral.textSecondary, fontSize: 12, fontWeight: '600' },
+  tabText: { color: colors.brand.navy900, fontSize: 12, fontWeight: '700' },
   tabTextActive: { color: '#FFFFFF' },
   section: { gap: 12 },
   card: {
@@ -860,75 +1153,183 @@ const styles = StyleSheet.create({
     borderColor: colors.neutral.border,
     borderWidth: 1,
     borderRadius: layout.radius.lg,
-    padding: layout.spacing.md,
+    padding: 16,
+    gap: 10,
+  },
+  emptyCard: {
+    backgroundColor: colors.neutral.surface,
+    borderColor: colors.neutral.border,
+    borderWidth: 1,
+    borderRadius: layout.radius.lg,
+    padding: 24,
+    alignItems: 'center',
     gap: 8,
   },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
-  cardTitle: { color: colors.brand.navy900, fontSize: 14, fontWeight: '700', flexShrink: 1 },
-  badge: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: colors.brand.navy900,
-    backgroundColor: '#EFF4F8',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
+  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
+  iconGoldCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 11,
+    backgroundColor: colors.brand.gold100,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  body: { color: colors.neutral.textSecondary, fontSize: 13, lineHeight: 18 },
-  meta: { color: '#64748B', fontSize: 12 },
+  cardTitle: { color: colors.brand.navy900, fontSize: 14, fontWeight: '700', flexShrink: 1 },
+  badgePill: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: 999 },
+  badgePillText: { fontSize: 10, fontWeight: '800' },
+  body: { color: colors.neutral.textPrimary, fontSize: 13, lineHeight: 19 },
+  meta: { color: colors.neutral.textSecondary, fontSize: 12, lineHeight: 17 },
+  monoMeta: { fontFamily: 'monospace', fontSize: 12, fontWeight: '700', color: colors.brand.navy900 },
   input: {
     borderWidth: 1,
-    borderColor: colors.neutral.border,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 13,
-    backgroundColor: '#FFFFFF',
+    borderColor: colors.neutral.borderStrong,
+    borderRadius: layout.radius.md,
+    paddingHorizontal: 13,
+    minHeight: 46,
+    fontSize: 14,
+    color: colors.neutral.textPrimary,
+    backgroundColor: colors.neutral.canvas,
   },
   primaryBtn: {
     minHeight: 48,
-    borderRadius: 10,
+    borderRadius: layout.radius.md,
     backgroundColor: colors.brand.navy900,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 8,
     paddingHorizontal: 14,
   },
   primaryBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
   dangerBtn: {
     minHeight: 44,
-    borderRadius: 10,
+    borderRadius: layout.radius.md,
     borderWidth: 1,
-    borderColor: '#FECDCA',
-    backgroundColor: '#FEF3F2',
+    borderColor: colors.semantic.dangerBorder,
+    backgroundColor: colors.semantic.dangerBg,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  dangerBtnText: { color: '#B42318', fontSize: 12, fontWeight: '700' },
+  dangerBtnText: { color: colors.semantic.dangerText, fontSize: 12, fontWeight: '700' },
   dangerSolidBtn: {
     minHeight: 48,
-    borderRadius: 10,
-    backgroundColor: '#B42318',
+    borderRadius: layout.radius.md,
+    backgroundColor: colors.semantic.dangerText,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 8,
   },
-  highlightBox: {
-    backgroundColor: '#ECFDF3',
-    borderColor: '#ABEFC6',
+  qrPassCard: {
+    backgroundColor: colors.brand.navy900,
+    borderRadius: layout.radius.xl,
+    padding: 18,
+    gap: 10,
+  },
+  qrOverline: {
+    color: colors.brand.gold500,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.4,
+  },
+  qrWhiteBox: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 14,
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 2,
+    borderColor: colors.brand.gold200,
+  },
+  monoTokenDark: {
+    fontFamily: 'monospace',
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.brand.navy900,
+    textAlign: 'center',
+  },
+  qrPassHint: { color: '#CBD5E1', fontSize: 11, textAlign: 'center', lineHeight: 16 },
+  chip: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 999,
     borderWidth: 1,
-    borderRadius: 10,
-    padding: 12,
-    gap: 4,
+    borderColor: colors.neutral.borderStrong,
+    backgroundColor: colors.neutral.canvas,
   },
-  monoToken: { fontFamily: 'monospace', fontSize: 12, fontWeight: '700', color: '#067647' },
+  chipActive: { backgroundColor: colors.brand.navy900, borderColor: colors.brand.navy900 },
+  chipText: { fontSize: 12, fontWeight: '600', color: colors.brand.navy900 },
+  chipTextActive: { color: colors.brand.gold100 },
+  photoCard: {
+    backgroundColor: colors.neutral.surface,
+    borderColor: colors.neutral.border,
+    borderWidth: 1,
+    borderRadius: layout.radius.xl,
+    overflow: 'hidden',
+  },
+  photoHero: { width: '100%', height: 170 },
+  photoScrim: {
+    flex: 1,
+    backgroundColor: 'rgba(9, 19, 37, 0.52)',
+    padding: 14,
+    justifyContent: 'space-between',
+  },
+  photoTag: {
+    backgroundColor: 'rgba(15, 30, 54, 0.85)',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  photoTagText: { color: colors.brand.gold100, fontSize: 10, fontWeight: '800' },
+  priceBadge: {
+    backgroundColor: colors.brand.gold100,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  priceBadgeText: { color: colors.brand.navy900, fontSize: 11, fontWeight: '800' },
+  photoTitle: { color: '#FFFFFF', fontSize: 17, fontWeight: '800' },
+  photoSub: { color: '#E2E8F0', fontSize: 12, marginTop: 2 },
+  photoBody: { padding: 14 },
+  demoWatermarkPill: {
+    alignSelf: 'flex-start',
+    backgroundColor: colors.semantic.dangerText,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  demoWatermarkText: { color: '#FFFFFF', fontSize: 10, fontWeight: '800', letterSpacing: 0.6 },
+  timelineCard: {
+    flexDirection: 'row',
+    backgroundColor: colors.neutral.surface,
+    borderColor: colors.neutral.border,
+    borderWidth: 1,
+    borderRadius: layout.radius.lg,
+    padding: 14,
+    gap: 12,
+  },
+  timelineAccent: {
+    width: 4,
+    borderRadius: 2,
+    backgroundColor: colors.brand.gold500,
+  },
+  lineItemsBox: {
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: colors.neutral.border,
+    paddingVertical: 8,
+    gap: 6,
+  },
   dangerBox: {
-    backgroundColor: '#FEF3F2',
-    borderColor: '#FECDCA',
+    backgroundColor: colors.semantic.dangerBg,
+    borderColor: colors.semantic.dangerBorder,
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: layout.radius.lg,
     padding: 14,
     gap: 6,
   },
-  dangerTitle: { color: '#B42318', fontSize: 14, fontWeight: '700' },
+  dangerTitle: { color: colors.semantic.dangerText, fontSize: 13, fontWeight: '800' },
   dangerBody: { color: '#7A271A', fontSize: 12, lineHeight: 18 },
-  dangerContact: { color: '#B42318', fontSize: 13, fontWeight: '700', marginTop: 4 },
+  dangerContact: { color: colors.semantic.dangerText, fontSize: 13, fontWeight: '800', marginTop: 4 },
 });

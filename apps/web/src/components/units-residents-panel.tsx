@@ -2,11 +2,23 @@
 
 import type { OccupancyMode } from '@avara/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building2, Plus, RefreshCw, Trash2, UserPlus, X } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import {
+  ArrowUpDown,
+  Building2,
+  ChevronLeft,
+  ChevronRight,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  UserPlus,
+} from 'lucide-react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { apiRequest, formatJakartaDateTime } from '@/lib/api';
 import type { CurrentStaffUser } from './app-shell';
+import { AvaraDialog } from './avara-dialog';
 import { StatusBadge, type BadgeTone } from './status-badge';
+import { useToast } from './toast-provider';
 
 interface UnitRow {
   id: string;
@@ -88,17 +100,29 @@ function occupancyTone(mode: OccupancyMode): BadgeTone {
   }
 }
 
+function initials(name: string): string {
+  const p = name.trim().split(/\s+/).filter(Boolean);
+  if (p.length === 0) return 'AV';
+  return p.length === 1 ? p[0]!.slice(0, 2).toUpperCase() : `${p[0]![0]}${p[p.length - 1]![0]}`.toUpperCase();
+}
+
+const PAGE_SIZE = 8;
+
 export function UnitsResidentsPanel({ user }: { user: CurrentStaffUser }) {
   const qc = useQueryClient();
+  const { notify } = useToast();
   const canManageUnits = user.permissions.includes('units:manage');
   const canManageLeases = user.permissions.includes('leases:manage');
 
   const [subTab, setSubTab] = useState<'units' | 'leases' | 'residents'>('units');
   const [occFilter, setOccFilter] = useState<string>('ALL');
+  const [search, setSearch] = useState('');
+  const [roleFilter, setRoleFilter] = useState('ALL');
+  const [sortAsc, setSortAsc] = useState(true);
+  const [page, setPage] = useState(1);
   const [selectedUnit, setSelectedUnit] = useState<UnitRow | null>(null);
-  const [feedback, setFeedback] = useState<{ tone: 'success' | 'danger'; msg: string } | null>(null);
 
-  // Modals / Inline Forms
+  // Modals
   const [showAddUnit, setShowAddUnit] = useState(false);
   const [newUnitCode, setNewUnitCode] = useState('');
   const [newUnitFloorId, setNewUnitFloorId] = useState('');
@@ -160,10 +184,10 @@ export function UnitsResidentsPanel({ user }: { user: CurrentStaffUser }) {
     onSuccess: () => {
       setShowAddUnit(false);
       setNewUnitCode('');
-      setFeedback({ tone: 'success', msg: 'Unit baru berhasil ditambahkan dan dicatat ke audit log.' });
+      notify('Unit baru berhasil ditambahkan dan dicatat ke audit log.', 'success');
       refreshAll();
     },
-    onError: (e: Error) => setFeedback({ tone: 'danger', msg: e.message }),
+    onError: (e: Error) => notify(e.message, 'danger'),
   });
 
   const updateOccupancyMut = useMutation({
@@ -173,10 +197,10 @@ export function UnitsResidentsPanel({ user }: { user: CurrentStaffUser }) {
         body: JSON.stringify({ occupancyMode }),
       }),
     onSuccess: () => {
-      setFeedback({ tone: 'success', msg: 'Status okupansi unit diperbarui.' });
+      notify('Status okupansi unit diperbarui.', 'success');
       refreshAll();
     },
-    onError: (e: Error) => setFeedback({ tone: 'danger', msg: e.message }),
+    onError: (e: Error) => notify(e.message, 'danger'),
   });
 
   const inviteFamilyMut = useMutation({
@@ -192,20 +216,20 @@ export function UnitsResidentsPanel({ user }: { user: CurrentStaffUser }) {
     onSuccess: () => {
       setInviteEmail('');
       setInviteName('');
-      setFeedback({ tone: 'success', msg: 'Anggota keluarga berhasil ditambahkan dengan izin terbatas.' });
+      notify('Anggota keluarga berhasil ditambahkan dengan izin terbatas.', 'success');
       refreshAll();
     },
-    onError: (e: Error) => setFeedback({ tone: 'danger', msg: e.message }),
+    onError: (e: Error) => notify(e.message, 'danger'),
   });
 
   const revokeRelMut = useMutation({
     mutationFn: (relationshipId: string) =>
       apiRequest(`/unit-relationships/${relationshipId}`, { method: 'DELETE' }),
     onSuccess: () => {
-      setFeedback({ tone: 'success', msg: 'Relasi & akses turunan berhasil dicabut secara atomik.' });
+      notify('Relasi & akses turunan berhasil dicabut secara atomik.', 'success');
       refreshAll();
     },
-    onError: (e: Error) => setFeedback({ tone: 'danger', msg: e.message }),
+    onError: (e: Error) => notify(e.message, 'danger'),
   });
 
   const createLeaseMut = useMutation({
@@ -213,13 +237,10 @@ export function UnitsResidentsPanel({ user }: { user: CurrentStaffUser }) {
       apiRequest('/leases', { method: 'POST', body: JSON.stringify(payload) }),
     onSuccess: () => {
       setShowAddLease(false);
-      setFeedback({
-        tone: 'success',
-        msg: 'Lease diaktifkan. Status unit otomatis berubah ke TENANT_OCCUPIED.',
-      });
+      notify('Lease diaktifkan. Status unit otomatis berubah ke TENANT_OCCUPIED.', 'success');
       refreshAll();
     },
-    onError: (e: Error) => setFeedback({ tone: 'danger', msg: e.message }),
+    onError: (e: Error) => notify(e.message, 'danger'),
   });
 
   const terminateLeaseMut = useMutation({
@@ -231,13 +252,10 @@ export function UnitsResidentsPanel({ user }: { user: CurrentStaffUser }) {
     onSuccess: () => {
       setTerminateTarget(null);
       setTerminateReason('');
-      setFeedback({
-        tone: 'success',
-        msg: 'Lease diakhiri. Akses penyewa dan seluruh izin keluarga turunan dicabut otomatis.',
-      });
+      notify('Lease diakhiri. Akses penyewa dan seluruh izin keluarga turunan dicabut otomatis.', 'success');
       refreshAll();
     },
-    onError: (e: Error) => setFeedback({ tone: 'danger', msg: e.message }),
+    onError: (e: Error) => notify(e.message, 'danger'),
   });
 
   function onSubmitUnit(e: FormEvent) {
@@ -262,6 +280,44 @@ export function UnitsResidentsPanel({ user }: { user: CurrentStaffUser }) {
     });
   }
 
+  const filteredUnits = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = (unitsQuery.data ?? []).filter((u) => {
+      if (!q) return true;
+      return `${u.unitCode} ${u.floor.name} ${u.occupancyMode} ${u.activeLease?.tenant.fullName ?? ''}`
+        .toLowerCase()
+        .includes(q);
+    });
+    return [...list].sort((a, b) =>
+      sortAsc ? a.unitCode.localeCompare(b.unitCode) : b.unitCode.localeCompare(a.unitCode),
+    );
+  }, [unitsQuery.data, search, sortAsc]);
+
+  const filteredResidents = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = (residentsQuery.data ?? []).filter((r) => {
+      if (roleFilter !== 'ALL' && !r.roles.includes(roleFilter)) return false;
+      if (!q) return true;
+      return `${r.fullName} ${r.email} ${r.roles.join(' ')} ${r.activeUnits.map((u) => u.unitCode).join(' ')}`
+        .toLowerCase()
+        .includes(q);
+    });
+    return [...list].sort((a, b) =>
+      sortAsc ? a.fullName.localeCompare(b.fullName) : b.fullName.localeCompare(a.fullName),
+    );
+  }, [residentsQuery.data, search, roleFilter, sortAsc]);
+
+  const totalPages = Math.max(
+    1,
+    Math.ceil(
+      (subTab === 'units' ? filteredUnits.length : subTab === 'residents' ? filteredResidents.length : (leasesQuery.data?.length ?? 0)) /
+        PAGE_SIZE,
+    ),
+  );
+  const safePage = Math.min(page, totalPages);
+  const pagedUnits = filteredUnits.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const pagedResidents = filteredResidents.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+
   const activeUnitLive =
     selectedUnit && unitsQuery.data
       ? unitsQuery.data.find((u) => u.id === selectedUnit.id) ?? selectedUnit
@@ -269,40 +325,28 @@ export function UnitsResidentsPanel({ user }: { user: CurrentStaffUser }) {
 
   return (
     <div className="space-y-5">
-      {feedback && (
-        <div
-          role="status"
-          className={`flex items-center justify-between rounded-lg border px-4 py-3 text-sm ${
-            feedback.tone === 'success'
-              ? 'border-[#ABEFC6] bg-[#ECFDF3] text-[#067647]'
-              : 'border-[#FECDCA] bg-[#FEF3F2] text-[#B42318]'
-          }`}
-        >
-          <span>{feedback.msg}</span>
-          <button type="button" onClick={() => setFeedback(null)} aria-label="Tutup notifikasi">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-      )}
-
-      {/* Sub-Navigation Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-avara-border pb-3">
-        <div className="flex items-center gap-2">
+      {/* Sub-Navigation & Primary Action Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex flex-wrap rounded-xl border border-avara-border bg-white p-1 shadow-card">
           {(
             [
-              ['units', 'Unit & Okupansi'],
-              ['leases', 'Kontrak Sewa (Leases)'],
-              ['residents', 'Daftar Penghuni'],
+              ['units', `Unit & Okupansi (${unitsQuery.data?.length ?? 0})`],
+              ['leases', `Kontrak Sewa (${leasesQuery.data?.length ?? 0})`],
+              ['residents', `Direktori Penghuni (${residentsQuery.data?.length ?? 0})`],
             ] as const
           ).map(([key, label]) => (
             <button
               key={key}
               type="button"
-              onClick={() => setSubTab(key)}
+              onClick={() => {
+                setSubTab(key);
+                setPage(1);
+                setSearch('');
+              }}
               className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
                 subTab === key
-                  ? 'bg-avara-navy text-white'
-                  : 'border border-avara-border bg-white text-gray-700 hover:bg-avara-subtle'
+                  ? 'bg-avara-navy text-white shadow-sm'
+                  : 'text-avara-muted hover:text-avara-navy'
               }`}
             >
               {label}
@@ -310,12 +354,12 @@ export function UnitsResidentsPanel({ user }: { user: CurrentStaffUser }) {
           ))}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {subTab === 'units' && canManageUnits && (
             <button
               type="button"
-              onClick={() => setShowAddUnit((v) => !v)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-avara-navy px-3.5 py-2 text-xs font-semibold text-white hover:bg-avara-navy-hover"
+              onClick={() => setShowAddUnit(true)}
+              className="inline-flex h-10 items-center gap-1.5 rounded-inner bg-avara-navy px-4 text-xs font-semibold text-white transition hover:bg-avara-navy-hover"
             >
               <Plus className="h-3.5 w-3.5" />
               Tambah Unit
@@ -324,8 +368,8 @@ export function UnitsResidentsPanel({ user }: { user: CurrentStaffUser }) {
           {subTab === 'leases' && canManageLeases && (
             <button
               type="button"
-              onClick={() => setShowAddLease((v) => !v)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-avara-navy px-3.5 py-2 text-xs font-semibold text-white hover:bg-avara-navy-hover"
+              onClick={() => setShowAddLease(true)}
+              className="inline-flex h-10 items-center gap-1.5 rounded-inner bg-avara-navy px-4 text-xs font-semibold text-white transition hover:bg-avara-navy-hover"
             >
               <Plus className="h-3.5 w-3.5" />
               Aktifkan Lease Baru
@@ -334,7 +378,7 @@ export function UnitsResidentsPanel({ user }: { user: CurrentStaffUser }) {
           <button
             type="button"
             onClick={refreshAll}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-avara-border bg-white px-3 py-2 text-xs font-medium text-gray-700 hover:bg-avara-subtle"
+            className="inline-flex h-10 items-center gap-1.5 rounded-inner border border-avara-border bg-white px-3.5 text-xs font-semibold text-avara-navy transition hover:bg-avara-subtle"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             Segarkan
@@ -342,77 +386,46 @@ export function UnitsResidentsPanel({ user }: { user: CurrentStaffUser }) {
         </div>
       </div>
 
-      {/* Add Unit Form */}
-      {showAddUnit && subTab === 'units' && (
-        <form
-          onSubmit={onSubmitUnit}
-          className="grid grid-cols-1 gap-3 rounded-xl border border-avara-border bg-white p-4 sm:grid-cols-4"
-        >
-          <div>
-            <label className="block text-xs font-semibold text-gray-700">Lantai</label>
-            <select
-              value={newUnitFloorId}
-              onChange={(e) => setNewUnitFloorId(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-            >
-              {(buildingQuery.data?.floors ?? []).map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-gray-700">Kode Unit</label>
-            <input
-              required
-              placeholder="Mis. 12D"
-              value={newUnitCode}
-              onChange={(e) => setNewUnitCode(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm uppercase"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-gray-700">Kamar Tidur</label>
-            <input
-              type="number"
-              min={0}
-              max={10}
-              value={newUnitBeds}
-              onChange={(e) => setNewUnitBeds(Number(e.target.value))}
-              className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-            />
-          </div>
-          <div className="flex items-end gap-2">
-            <button
-              type="submit"
-              disabled={createUnitMut.isPending}
-              className="h-10 flex-1 rounded-lg bg-avara-navy text-xs font-semibold text-white"
-            >
-              {createUnitMut.isPending ? 'Menyimpan...' : 'Simpan Unit'}
-            </button>
-          </div>
-        </form>
-      )}
-
       {/* TAB 1: UNITS */}
       {subTab === 'units' && (
-        <section className="rounded-xl border border-avara-border bg-white">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-avara-border px-5 py-3.5">
-            <div className="flex items-center gap-2 text-sm font-semibold text-avara-navy">
-              <Building2 className="h-4 w-4" />
-              Daftar Unit ({unitsQuery.data?.length ?? 0})
+        <section className="avara-surface overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-avara-border px-6 py-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-avara-muted" />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setPage(1);
+                  }}
+                  placeholder="Cari kode unit, lantai, penyewa..."
+                  className="avara-input h-9 w-56 pl-8 pr-3 text-xs sm:w-64"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => setSortAsc((v) => !v)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-inner border border-avara-border bg-white px-3 text-xs font-semibold text-avara-navy hover:bg-avara-subtle"
+              >
+                <ArrowUpDown className="h-3.5 w-3.5 text-avara-gold" />
+                Urutkan {sortAsc ? 'A–Z' : 'Z–A'}
+              </button>
             </div>
             <div className="flex flex-wrap gap-1.5">
               {['ALL', 'TENANT_OCCUPIED', 'OWNER_OCCUPIED', 'VACANT', 'UNDER_HANDOVER'].map((m) => (
                 <button
                   key={m}
                   type="button"
-                  onClick={() => setOccFilter(m)}
-                  className={`rounded-md px-2.5 py-1 text-[11px] font-medium ${
+                  onClick={() => {
+                    setOccFilter(m);
+                    setPage(1);
+                  }}
+                  className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
                     occFilter === m
-                      ? 'bg-avara-navy text-white'
-                      : 'bg-avara-subtle text-gray-600 hover:bg-gray-200'
+                      ? 'border-avara-navy bg-avara-navy text-white'
+                      : 'border-avara-border bg-avara-canvas text-avara-muted hover:border-avara-border-strong hover:text-avara-navy'
                   }`}
                 >
                   {m}
@@ -422,47 +435,95 @@ export function UnitsResidentsPanel({ user }: { user: CurrentStaffUser }) {
           </div>
 
           {unitsQuery.isLoading ? (
-            <div className="space-y-3 p-5">
-              {[1, 2, 3].map((i) => (
-                <div key={i} className="skeleton-shimmer h-10 rounded-lg" />
+            <div className="space-y-3 p-6">
+              {[1, 2, 3, 4].map((i) => (
+                <div key={i} className="skeleton-shimmer h-12 rounded-inner" />
               ))}
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <div tabIndex={0} role="region" aria-label="Tabel daftar unit" className="avara-table-region">
               <table className="w-full text-left text-sm">
-                <thead className="border-b border-avara-border bg-avara-subtle text-xs uppercase text-gray-600">
+                <thead className="border-b border-avara-border bg-avara-subtle/80 text-[11px] uppercase tracking-wider text-avara-muted">
                   <tr>
-                    <th className="px-5 py-3 font-semibold">Unit</th>
-                    <th className="px-5 py-3 font-semibold">Lantai</th>
-                    <th className="px-5 py-3 font-semibold">Occupancy Mode</th>
-                    <th className="px-5 py-3 font-semibold">Anggota Aktif</th>
-                    <th className="px-5 py-3 font-semibold">Lease Aktif</th>
+                    <th className="px-6 py-3 font-semibold">Unit &amp; Spesifikasi</th>
+                    <th className="px-6 py-3 font-semibold">Lantai</th>
+                    <th className="px-6 py-3 font-semibold">Occupancy Mode</th>
+                    <th className="px-6 py-3 font-semibold">Anggota Aktif</th>
+                    <th className="px-6 py-3 font-semibold">Penyewa Aktif</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-avara-border">
-                  {(unitsQuery.data ?? []).map((u) => (
-                    <tr
-                      key={u.id}
-                      onClick={() => setSelectedUnit(u)}
-                      className="cursor-pointer transition hover:bg-avara-canvas"
-                    >
-                      <td className="px-5 py-3 font-mono font-semibold tabular-nums text-avara-navy">
-                        {u.unitCode}
-                      </td>
-                      <td className="px-5 py-3 text-gray-700">{u.floor.name}</td>
-                      <td className="px-5 py-3">
-                        <StatusBadge label={u.occupancyMode} tone={occupancyTone(u.occupancyMode)} />
-                      </td>
-                      <td className="px-5 py-3 font-mono text-xs tabular-nums text-gray-700">
-                        {u.activeMembersCount} orang
-                      </td>
-                      <td className="px-5 py-3 text-xs text-gray-600">
-                        {u.activeLease ? u.activeLease.tenant.fullName : '—'}
+                <tbody className="divide-y divide-avara-border/70">
+                  {pagedUnits.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="px-6 py-10 text-center text-sm text-avara-muted">
+                        Tidak ada unit yang sesuai dengan pencarian atau filter.
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    pagedUnits.map((u) => (
+                      <tr
+                        key={u.id}
+                        onClick={() => setSelectedUnit(u)}
+                        className="cursor-pointer transition hover:bg-avara-canvas/80"
+                      >
+                        <td className="px-6 py-3.5">
+                          <div className="flex items-center gap-3">
+                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-avara-gold-bg font-mono text-xs font-bold text-avara-navy">
+                              {u.unitCode}
+                            </div>
+                            <div>
+                              <div className="font-semibold text-avara-navy">Unit {u.unitCode}</div>
+                              <div className="text-[11px] text-avara-muted">
+                                {u.bedroomCount} KT · {u.areaSqm} m²
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-6 py-3.5 text-xs font-medium text-avara-ink">{u.floor.name}</td>
+                        <td className="px-6 py-3.5">
+                          <StatusBadge label={u.occupancyMode} tone={occupancyTone(u.occupancyMode)} />
+                        </td>
+                        <td className="px-6 py-3.5 font-mono text-xs tabular-nums text-avara-ink">
+                          {u.activeMembersCount} orang
+                        </td>
+                        <td className="px-6 py-3.5 text-xs text-avara-muted">
+                          {u.activeLease ? (
+                            <span className="font-semibold text-avara-navy">{u.activeLease.tenant.fullName}</span>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
+            </div>
+          )}
+
+          {filteredUnits.length > PAGE_SIZE && (
+            <div className="flex items-center justify-between border-t border-avara-border bg-avara-canvas/40 px-6 py-3 text-xs text-avara-muted">
+              <span>
+                Halaman <strong className="text-avara-navy">{safePage}</strong> dari {totalPages} ({filteredUnits.length} unit)
+              </span>
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-avara-border bg-white px-2.5 font-semibold text-avara-navy disabled:opacity-40"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" /> Prev
+                </button>
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-avara-border bg-white px-2.5 font-semibold text-avara-navy disabled:opacity-40"
+                >
+                  Next <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
           )}
         </section>
@@ -470,159 +531,57 @@ export function UnitsResidentsPanel({ user }: { user: CurrentStaffUser }) {
 
       {/* TAB 2: LEASES */}
       {subTab === 'leases' && (
-        <div className="space-y-4">
-          {showAddLease && (
-            <form
-              onSubmit={onSubmitLease}
-              className="grid grid-cols-1 gap-3 rounded-xl border border-avara-border bg-white p-4 sm:grid-cols-4"
-            >
-              <div>
-                <label className="block text-xs font-semibold text-gray-700">Unit</label>
-                <select
-                  required
-                  value={leaseUnitId}
-                  onChange={(e) => setLeaseUnitId(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-                >
-                  <option value="">Pilih unit...</option>
-                  {(unitsQuery.data ?? [])
-                    .filter((u) => !u.activeLease)
-                    .map((u) => (
-                      <option key={u.id} value={u.id}>
-                        Unit {u.unitCode} ({u.occupancyMode})
-                      </option>
-                    ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-gray-700">Akun Penyewa</label>
-                <select
-                  required
-                  value={leaseTenantId}
-                  onChange={(e) => setLeaseTenantId(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-                >
-                  <option value="">Pilih pengguna...</option>
-                  {(residentsQuery.data ?? [])
-                    .filter((r) => r.accountStatus === 'ACTIVE')
-                    .map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.fullName} ({r.email})
-                      </option>
-                    ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-gray-700">Durasi (Bulan)</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={60}
-                  value={leaseMonths}
-                  onChange={(e) => setLeaseMonths(Number(e.target.value))}
-                  className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-                />
-              </div>
-              <div className="flex items-end">
-                <button
-                  type="submit"
-                  disabled={createLeaseMut.isPending}
-                  className="h-10 w-full rounded-lg bg-avara-navy text-xs font-semibold text-white"
-                >
-                  {createLeaseMut.isPending ? 'Mengaktifkan...' : 'Aktifkan Lease'}
-                </button>
-              </div>
-            </form>
-          )}
-
-          <section className="rounded-xl border border-avara-border bg-white">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-avara-border bg-avara-subtle text-xs uppercase text-gray-600">
-                  <tr>
-                    <th className="px-5 py-3 font-semibold">Unit</th>
-                    <th className="px-5 py-3 font-semibold">Penyewa</th>
-                    <th className="px-5 py-3 font-semibold">Periode (WIB)</th>
-                    <th className="px-5 py-3 font-semibold">Status</th>
-                    <th className="px-5 py-3 font-semibold">Tindakan</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-avara-border">
-                  {(leasesQuery.data ?? []).map((l) => (
-                    <tr key={l.id}>
-                      <td className="px-5 py-3 font-mono font-semibold text-avara-navy">
-                        {l.unit.unitCode}
-                      </td>
-                      <td className="px-5 py-3">
-                        <div className="font-medium text-gray-900">{l.tenant.fullName}</div>
-                        <div className="text-xs text-gray-500">{l.tenant.email}</div>
-                      </td>
-                      <td className="px-5 py-3 font-mono text-xs tabular-nums text-gray-600">
-                        {formatJakartaDateTime(l.startsAt)} — {formatJakartaDateTime(l.endsAt)}
-                      </td>
-                      <td className="px-5 py-3">
-                        <StatusBadge
-                          label={l.status}
-                          tone={l.status === 'ACTIVE' ? 'success' : 'neutral'}
-                        />
-                      </td>
-                      <td className="px-5 py-3">
-                        {l.status === 'ACTIVE' && canManageLeases ? (
-                          <button
-                            type="button"
-                            onClick={() => setTerminateTarget(l)}
-                            className="rounded-md border border-[#FECDCA] bg-[#FEF3F2] px-2.5 py-1 text-xs font-medium text-[#B42318] hover:bg-red-100"
-                          >
-                            Akhiri Lease
-                          </button>
-                        ) : (
-                          <span className="text-xs text-gray-400">—</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        </div>
-      )}
-
-      {/* TAB 3: RESIDENTS */}
-      {subTab === 'residents' && (
-        <section className="rounded-xl border border-avara-border bg-white">
-          <div className="overflow-x-auto">
+        <section className="avara-surface overflow-hidden">
+          <div className="border-b border-avara-border px-6 py-4">
+            <h2 className="text-sm font-bold text-avara-navy">Kontrak Sewa Aktif &amp; Riwayat</h2>
+            <p className="text-xs text-avara-muted">
+              Pengakhiran lease otomatis mencabut kredensial penyewa dan seluruh izin anggota keluarga turunan secara atomik.
+            </p>
+          </div>
+          <div tabIndex={0} role="region" aria-label="Tabel kontrak sewa" className="avara-table-region">
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-avara-border bg-avara-subtle text-xs uppercase text-gray-600">
+              <thead className="border-b border-avara-border bg-avara-subtle/80 text-[11px] uppercase tracking-wider text-avara-muted">
                 <tr>
-                  <th className="px-5 py-3 font-semibold">Nama & Email</th>
-                  <th className="px-5 py-3 font-semibold">Role</th>
-                  <th className="px-5 py-3 font-semibold">Status Akun</th>
-                  <th className="px-5 py-3 font-semibold">Relasi Unit Aktif</th>
+                  <th className="px-6 py-3 font-semibold">Unit</th>
+                  <th className="px-6 py-3 font-semibold">Penyewa</th>
+                  <th className="px-6 py-3 font-semibold">Periode (WIB)</th>
+                  <th className="px-6 py-3 font-semibold">Status</th>
+                  <th className="px-6 py-3 font-semibold">Tindakan</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-avara-border">
-                {(residentsQuery.data ?? []).map((r) => (
-                  <tr key={r.id}>
-                    <td className="px-5 py-3">
-                      <div className="font-medium text-gray-900">{r.fullName}</div>
-                      <div className="text-xs text-gray-500">{r.email}</div>
+              <tbody className="divide-y divide-avara-border/70">
+                {(leasesQuery.data ?? []).map((l) => (
+                  <tr key={l.id} className="hover:bg-avara-canvas/60">
+                    <td className="px-6 py-3.5 font-mono font-bold text-avara-navy">Unit {l.unit.unitCode}</td>
+                    <td className="px-6 py-3.5">
+                      <div className="flex items-center gap-3">
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-avara-navy text-[11px] font-bold text-avara-gold-bg">
+                          {initials(l.tenant.fullName)}
+                        </div>
+                        <div>
+                          <div className="text-xs font-semibold text-avara-ink">{l.tenant.fullName}</div>
+                          <div className="text-[11px] text-avara-muted">{l.tenant.email}</div>
+                        </div>
+                      </div>
                     </td>
-                    <td className="px-5 py-3 font-mono text-xs text-avara-navy">
-                      {r.roles.join(', ')}
+                    <td className="px-6 py-3.5 font-mono text-xs tabular-nums text-avara-muted">
+                      {formatJakartaDateTime(l.startsAt)} — {formatJakartaDateTime(l.endsAt)}
                     </td>
-                    <td className="px-5 py-3">
-                      <StatusBadge
-                        label={r.accountStatus}
-                        tone={r.accountStatus === 'ACTIVE' ? 'success' : 'danger'}
-                      />
+                    <td className="px-6 py-3.5">
+                      <StatusBadge label={l.status} tone={l.status === 'ACTIVE' ? 'success' : 'neutral'} />
                     </td>
-                    <td className="px-5 py-3 text-xs text-gray-700">
-                      {r.activeUnits.length === 0
-                        ? '—'
-                        : r.activeUnits
-                            .map((u) => `${u.unitCode} (${u.relationshipType})`)
-                            .join(', ')}
+                    <td className="px-6 py-3.5">
+                      {l.status === 'ACTIVE' && canManageLeases ? (
+                        <button
+                          type="button"
+                          onClick={() => setTerminateTarget(l)}
+                          className="rounded-lg border border-[#FBCAC5] bg-[#FEF3F2] px-3 py-1.5 text-xs font-semibold text-avara-coral transition hover:bg-red-100"
+                        >
+                          Akhiri Lease
+                        </button>
+                      ) : (
+                        <span className="text-xs text-avara-muted">—</span>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -632,195 +591,468 @@ export function UnitsResidentsPanel({ user }: { user: CurrentStaffUser }) {
         </section>
       )}
 
-      {/* UNIT DETAIL DRAWER (Members, Occupancy Policy, Invite Family, History) */}
-      {activeUnitLive && (
-        <div
-          className="fixed inset-0 z-40 flex justify-end bg-black/30"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setSelectedUnit(null)}
-        >
-          <div
-            className="flex h-full w-full max-w-lg flex-col overflow-y-auto border-l border-avara-border bg-white p-6 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-avara-border pb-4">
-              <div>
-                <h3 className="font-mono text-base font-bold text-avara-navy">
-                  Unit {activeUnitLive.unitCode}
-                </h3>
-                <p className="text-xs text-gray-500">
-                  {activeUnitLive.floor.name} · {activeUnitLive.bedroomCount} KT ·{' '}
-                  {activeUnitLive.areaSqm} m²
-                </p>
+      {/* TAB 3: RESIDENTS */}
+      {subTab === 'residents' && (
+        <section className="avara-surface overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-avara-border px-6 py-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-avara-muted" />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setPage(1);
+                  }}
+                  placeholder="Cari nama, email, unit..."
+                  className="avara-input h-9 w-56 pl-8 pr-3 text-xs sm:w-64"
+                />
               </div>
-              <button
-                type="button"
-                onClick={() => setSelectedUnit(null)}
-                aria-label="Tutup drawer"
-                className="rounded-md p-1 text-gray-500 hover:bg-avara-subtle"
+              <select
+                aria-label="Filter kategori penghuni"
+                value={roleFilter}
+                onChange={(e) => {
+                  setRoleFilter(e.target.value);
+                  setPage(1);
+                }}
+                className="avara-input h-9 px-3 text-xs font-medium"
               >
-                <X className="h-4 w-4" />
-              </button>
+                <option value="ALL">Semua Role / Kategori</option>
+                <option value="TENANT">TENANT</option>
+                <option value="UNIT_OWNER">UNIT_OWNER</option>
+                <option value="FAMILY_MEMBER">FAMILY_MEMBER</option>
+                <option value="BUILDING_MANAGER">BUILDING_MANAGER</option>
+                <option value="SECURITY">SECURITY</option>
+                <option value="RECEPTIONIST">RECEPTIONIST</option>
+                <option value="TECHNICIAN">TECHNICIAN</option>
+              </select>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSortAsc((v) => !v)}
+              className="inline-flex h-9 items-center gap-1.5 rounded-inner border border-avara-border bg-white px-3 text-xs font-semibold text-avara-navy hover:bg-avara-subtle"
+            >
+              <ArrowUpDown className="h-3.5 w-3.5 text-avara-gold" />
+              Nama {sortAsc ? 'A–Z' : 'Z–A'}
+            </button>
+          </div>
+
+          <div tabIndex={0} role="region" aria-label="Tabel direktori penghuni" className="avara-table-region">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-avara-border bg-avara-subtle/80 text-[11px] uppercase tracking-wider text-avara-muted">
+                <tr>
+                  <th className="px-6 py-3 font-semibold">Penghuni / Akun</th>
+                  <th className="px-6 py-3 font-semibold">Kategori / Role</th>
+                  <th className="px-6 py-3 font-semibold">Status Akun</th>
+                  <th className="px-6 py-3 font-semibold">Unit Terhubung</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-avara-border/70">
+                {pagedResidents.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="px-6 py-10 text-center text-sm text-avara-muted">
+                      Tidak ada penghuni yang sesuai dengan filter.
+                    </td>
+                  </tr>
+                ) : (
+                  pagedResidents.map((r) => (
+                    <tr key={r.id} className="hover:bg-avara-canvas/60">
+                      <td className="px-6 py-3.5">
+                        <div className="flex items-center gap-3">
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-avara-gold-border bg-avara-gold-bg text-xs font-bold text-avara-navy">
+                            {initials(r.fullName)}
+                          </div>
+                          <div>
+                            <div className="text-xs font-bold text-avara-ink">{r.fullName}</div>
+                            <div className="text-[11px] text-avara-muted">{r.email}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-6 py-3.5">
+                        <div className="flex flex-wrap gap-1">
+                          {r.roles.map((role) => (
+                            <StatusBadge key={role} label={role} tone="gold" />
+                          ))}
+                        </div>
+                      </td>
+                      <td className="px-6 py-3.5">
+                        <StatusBadge
+                          label={r.accountStatus}
+                          tone={r.accountStatus === 'ACTIVE' ? 'success' : 'danger'}
+                        />
+                      </td>
+                      <td className="px-6 py-3.5 text-xs text-avara-ink">
+                        {r.activeUnits.length === 0 ? (
+                          <span className="text-avara-muted">—</span>
+                        ) : (
+                          <div className="flex flex-wrap gap-1.5">
+                            {r.activeUnits.map((u) => (
+                              <span
+                                key={`${u.unitId}-${u.relationshipType}`}
+                                className="rounded-md border border-avara-border bg-avara-canvas px-2 py-0.5 font-mono text-[11px] font-semibold text-avara-navy"
+                              >
+                                {u.unitCode} · {u.relationshipType}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {filteredResidents.length > PAGE_SIZE && (
+            <div className="flex items-center justify-between border-t border-avara-border bg-avara-canvas/40 px-6 py-3 text-xs text-avara-muted">
+              <span>
+                Halaman <strong className="text-avara-navy">{safePage}</strong> dari {totalPages} ({filteredResidents.length} akun)
+              </span>
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-avara-border bg-white px-2.5 font-semibold text-avara-navy disabled:opacity-40"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" /> Prev
+                </button>
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-avara-border bg-white px-2.5 font-semibold text-avara-navy disabled:opacity-40"
+                >
+                  Next <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Add Unit Native Modal */}
+      <AvaraDialog
+        open={showAddUnit}
+        onClose={() => setShowAddUnit(false)}
+        title="Tambah Unit Baru"
+        subtitle="Unit baru akan langsung tercatat pada registri gedung dan audit log."
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={onSubmitUnit} className="space-y-4 text-xs">
+          <div>
+            <label className="mb-1.5 block font-semibold text-avara-navy">Lantai</label>
+            <select
+              value={newUnitFloorId}
+              onChange={(e) => setNewUnitFloorId(e.target.value)}
+              className="avara-input h-11 w-full px-3 text-sm"
+            >
+              {(buildingQuery.data?.floors ?? []).map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1.5 block font-semibold text-avara-navy">Kode Unit</label>
+            <input
+              required
+              autoFocus
+              placeholder="Mis. 12D"
+              value={newUnitCode}
+              onChange={(e) => setNewUnitCode(e.target.value)}
+              className="avara-input h-11 w-full px-3.5 font-mono text-sm uppercase"
+            />
+          </div>
+          <div>
+            <label className="mb-1.5 block font-semibold text-avara-navy">Jumlah Kamar Tidur</label>
+            <input
+              type="number"
+              min={0}
+              max={10}
+              value={newUnitBeds}
+              onChange={(e) => setNewUnitBeds(Number(e.target.value))}
+              className="avara-input h-11 w-full px-3.5 text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowAddUnit(false)}
+              className="h-10 rounded-inner border border-avara-border px-4 text-xs font-semibold text-avara-ink"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={createUnitMut.isPending}
+              className="h-10 rounded-inner bg-avara-navy px-5 text-xs font-semibold text-white hover:bg-avara-navy-hover disabled:opacity-50"
+            >
+              {createUnitMut.isPending ? 'Menyimpan...' : 'Simpan Unit'}
+            </button>
+          </div>
+        </form>
+      </AvaraDialog>
+
+      {/* Activate Lease Native Modal */}
+      <AvaraDialog
+        open={showAddLease}
+        onClose={() => setShowAddLease(false)}
+        title="Aktifkan Kontrak Sewa (Lease)"
+        subtitle="Aktivasi lease mengubah status unit ke TENANT_OCCUPIED secara otomatis."
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={onSubmitLease} className="space-y-4 text-xs">
+          <div>
+            <label className="mb-1.5 block font-semibold text-avara-navy">Pilih Unit</label>
+            <select
+              required
+              value={leaseUnitId}
+              onChange={(e) => setLeaseUnitId(e.target.value)}
+              className="avara-input h-11 w-full px-3 text-sm"
+            >
+              <option value="">Pilih unit tersedia...</option>
+              {(unitsQuery.data ?? [])
+                .filter((u) => !u.activeLease)
+                .map((u) => (
+                  <option key={u.id} value={u.id}>
+                    Unit {u.unitCode} ({u.occupancyMode})
+                  </option>
+                ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1.5 block font-semibold text-avara-navy">Akun Penyewa</label>
+            <select
+              required
+              value={leaseTenantId}
+              onChange={(e) => setLeaseTenantId(e.target.value)}
+              className="avara-input h-11 w-full px-3 text-sm"
+            >
+              <option value="">Pilih akun penghuni...</option>
+              {(residentsQuery.data ?? [])
+                .filter((r) => r.accountStatus === 'ACTIVE')
+                .map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.fullName} ({r.email})
+                  </option>
+                ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1.5 block font-semibold text-avara-navy">Durasi Sewa (Bulan)</label>
+            <input
+              type="number"
+              min={1}
+              max={60}
+              value={leaseMonths}
+              onChange={(e) => setLeaseMonths(Number(e.target.value))}
+              className="avara-input h-11 w-full px-3.5 text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowAddLease(false)}
+              className="h-10 rounded-inner border border-avara-border px-4 text-xs font-semibold text-avara-ink"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={createLeaseMut.isPending}
+              className="h-10 rounded-inner bg-avara-navy px-5 text-xs font-semibold text-white hover:bg-avara-navy-hover disabled:opacity-50"
+            >
+              {createLeaseMut.isPending ? 'Mengaktifkan...' : 'Aktifkan Lease'}
+            </button>
+          </div>
+        </form>
+      </AvaraDialog>
+
+      {/* Unit Detail Drawer */}
+      <AvaraDialog
+        open={Boolean(activeUnitLive)}
+        onClose={() => setSelectedUnit(null)}
+        variant="drawer"
+        maxWidthClass="max-w-lg"
+        title={activeUnitLive ? `Unit ${activeUnitLive.unitCode}` : 'Detail Unit'}
+        subtitle={
+          activeUnitLive
+            ? `${activeUnitLive.floor.name} · ${activeUnitLive.bedroomCount} Kamar Tidur · ${activeUnitLive.areaSqm} m²`
+            : undefined
+        }
+      >
+        {activeUnitLive && (
+          <div className="space-y-6">
+            <div className="rounded-inner border border-avara-border bg-avara-canvas p-4">
+              <div className="flex items-center gap-2 text-xs font-bold text-avara-navy">
+                <Building2 className="h-4 w-4 text-avara-gold" />
+                Occupancy Mode (Privasi &amp; Otoritas Unit)
+              </div>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                <StatusBadge
+                  label={activeUnitLive.occupancyMode}
+                  tone={occupancyTone(activeUnitLive.occupancyMode)}
+                />
+                {canManageUnits && (
+                  <select
+                    aria-label="Ubah Occupancy Mode"
+                    value={activeUnitLive.occupancyMode}
+                    onChange={(e) =>
+                      updateOccupancyMut.mutate({
+                        unitId: activeUnitLive.id,
+                        occupancyMode: e.target.value as OccupancyMode,
+                      })
+                    }
+                    className="avara-input h-9 px-3 text-xs font-semibold"
+                  >
+                    <option value="VACANT">VACANT</option>
+                    <option value="OWNER_OCCUPIED">OWNER_OCCUPIED</option>
+                    <option value="TENANT_OCCUPIED">TENANT_OCCUPIED</option>
+                    <option value="UNDER_HANDOVER">UNDER_HANDOVER</option>
+                  </select>
+                )}
+              </div>
             </div>
 
-            <div className="mt-4 space-y-5">
-              {/* Occupancy Mode Control */}
-              <div className="rounded-lg border border-avara-border bg-avara-canvas p-4">
-                <div className="text-xs font-semibold text-gray-700">Occupancy Mode (ADR-003)</div>
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <StatusBadge
-                    label={activeUnitLive.occupancyMode}
-                    tone={occupancyTone(activeUnitLive.occupancyMode)}
-                  />
-                  {canManageUnits && (
-                    <select
-                      aria-label="Ubah Occupancy Mode"
-                      value={activeUnitLive.occupancyMode}
-                      onChange={(e) =>
-                        updateOccupancyMut.mutate({
-                          unitId: activeUnitLive.id,
-                          occupancyMode: e.target.value as OccupancyMode,
-                        })
-                      }
-                      className="rounded-md border border-gray-300 bg-white px-2.5 py-1 text-xs"
-                    >
-                      <option value="VACANT">VACANT</option>
-                      <option value="OWNER_OCCUPIED">OWNER_OCCUPIED</option>
-                      <option value="TENANT_OCCUPIED">TENANT_OCCUPIED</option>
-                      <option value="UNDER_HANDOVER">UNDER_HANDOVER</option>
-                    </select>
-                  )}
-                </div>
-              </div>
-
-              {/* Active Members */}
-              <div>
-                <h4 className="text-xs font-semibold uppercase tracking-wide text-gray-600">
-                  Anggota Unit Aktif ({activeUnitLive.activeMembers.length})
-                </h4>
-                <ul className="mt-2 space-y-2">
-                  {activeUnitLive.activeMembers.map((m) => (
-                    <li
-                      key={m.relationshipId}
-                      className="flex items-center justify-between rounded-lg border border-avara-border px-3 py-2.5"
-                    >
-                      <div>
-                        <div className="text-sm font-medium text-gray-900">{m.user.fullName}</div>
-                        <div className="text-xs text-gray-500">
+            <div>
+              <h2 className="text-xs font-bold uppercase tracking-wider text-avara-muted">
+                Anggota Unit Aktif ({activeUnitLive.activeMembers.length})
+              </h2>
+              <ul className="mt-2.5 space-y-2">
+                {activeUnitLive.activeMembers.map((m) => (
+                  <li
+                    key={m.relationshipId}
+                    className="flex items-center justify-between gap-3 rounded-inner border border-avara-border bg-white px-3.5 py-2.5"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-avara-gold-bg text-[11px] font-bold text-avara-navy">
+                        {initials(m.user.fullName)}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-bold text-avara-ink">{m.user.fullName}</div>
+                        <div className="truncate text-[11px] text-avara-muted">
                           {m.user.email} · <span className="font-mono">{m.relationshipType}</span>
                         </div>
                       </div>
-                      {canManageUnits && (
-                        <button
-                          type="button"
-                          onClick={() => revokeRelMut.mutate(m.relationshipId)}
-                          className="inline-flex items-center gap-1 rounded-md border border-[#FECDCA] bg-[#FEF3F2] px-2 py-1 text-xs font-medium text-[#B42318]"
-                        >
-                          <Trash2 className="h-3 w-3" />
-                          Cabut
-                        </button>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              {/* Invite Family Member */}
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  inviteFamilyMut.mutate({
-                    unitId: activeUnitLive.id,
-                    email: inviteEmail,
-                    fullName: inviteName,
-                  });
-                }}
-                className="space-y-2.5 rounded-lg border border-avara-border bg-avara-canvas p-4"
-              >
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-avara-navy">
-                  <UserPlus className="h-3.5 w-3.5" />
-                  Tambah Anggota Keluarga (Izin Terbatas)
-                </div>
-                <input
-                  type="email"
-                  required
-                  placeholder="Email anggota keluarga"
-                  value={inviteEmail}
-                  onChange={(e) => setInviteEmail(e.target.value)}
-                  className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-xs"
-                />
-                <input
-                  type="text"
-                  placeholder="Nama lengkap (opsional untuk akun baru)"
-                  value={inviteName}
-                  onChange={(e) => setInviteName(e.target.value)}
-                  className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-xs"
-                />
-                <button
-                  type="submit"
-                  disabled={inviteFamilyMut.isPending}
-                  className="w-full rounded-md bg-avara-navy py-2 text-xs font-semibold text-white"
-                >
-                  {inviteFamilyMut.isPending ? 'Memproses...' : 'Undang Anggota Keluarga'}
-                </button>
-              </form>
-
-              {/* History */}
-              <div>
-                <h4 className="text-xs font-semibold uppercase tracking-wide text-gray-600">
-                  Riwayat Penghuni & Lease (FR-RES-007)
-                </h4>
-                <div className="mt-2 space-y-2 text-xs">
-                  {(unitHistoryQuery.data?.relationships ?? []).map((h) => (
-                    <div
-                      key={h.id}
-                      className="flex items-center justify-between rounded-md border border-avara-border px-3 py-2"
-                    >
-                      <div>
-                        <span className="font-medium text-gray-900">{h.user.fullName}</span>{' '}
-                        <span className="font-mono text-gray-500">({h.relationshipType})</span>
-                      </div>
-                      <StatusBadge
-                        label={h.status}
-                        tone={h.status === 'ACTIVE' ? 'success' : 'neutral'}
-                      />
                     </div>
-                  ))}
-                </div>
+                    {canManageUnits && (
+                      <button
+                        type="button"
+                        onClick={() => revokeRelMut.mutate(m.relationshipId)}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#FBCAC5] bg-[#FEF3F2] px-2.5 py-1 text-xs font-semibold text-avara-coral hover:bg-red-100"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        Cabut
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                inviteFamilyMut.mutate({
+                  unitId: activeUnitLive.id,
+                  email: inviteEmail,
+                  fullName: inviteName,
+                });
+              }}
+              className="space-y-3 rounded-inner border border-avara-border bg-avara-canvas p-4"
+            >
+              <div className="flex items-center gap-2 text-xs font-bold text-avara-navy">
+                <UserPlus className="h-4 w-4 text-avara-gold" />
+                Undang Anggota Keluarga (Izin Terbatas)
+              </div>
+              <input
+                type="email"
+                required
+                placeholder="Email anggota keluarga"
+                value={inviteEmail}
+                onChange={(e) => setInviteEmail(e.target.value)}
+                className="avara-input h-10 w-full bg-white px-3 text-xs"
+              />
+              <input
+                type="text"
+                placeholder="Nama lengkap (opsional untuk akun baru)"
+                value={inviteName}
+                onChange={(e) => setInviteName(e.target.value)}
+                className="avara-input h-10 w-full bg-white px-3 text-xs"
+              />
+              <button
+                type="submit"
+                disabled={inviteFamilyMut.isPending}
+                className="h-10 w-full rounded-inner bg-avara-navy text-xs font-semibold text-white transition hover:bg-avara-navy-hover disabled:opacity-50"
+              >
+                {inviteFamilyMut.isPending ? 'Memproses...' : 'Undang Anggota Keluarga'}
+              </button>
+            </form>
+
+            <div>
+              <h2 className="text-xs font-bold uppercase tracking-wider text-avara-muted">
+                Riwayat Penghuni &amp; Lease
+              </h2>
+              <div className="mt-2.5 space-y-2 text-xs">
+                {(unitHistoryQuery.data?.relationships ?? []).map((h) => (
+                  <div
+                    key={h.id}
+                    className="flex items-center justify-between rounded-inner border border-avara-border bg-white px-3.5 py-2.5"
+                  >
+                    <div>
+                      <span className="font-semibold text-avara-ink">{h.user.fullName}</span>{' '}
+                      <span className="font-mono text-[11px] text-avara-muted">({h.relationshipType})</span>
+                    </div>
+                    <StatusBadge
+                      label={h.status}
+                      tone={h.status === 'ACTIVE' ? 'success' : 'neutral'}
+                    />
+                  </div>
+                ))}
               </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </AvaraDialog>
 
-      {/* Confirm Terminate Lease Modal */}
-      {terminateTarget && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="w-full max-w-md rounded-xl border border-avara-border bg-white p-6 shadow-xl">
-            <h3 className="text-base font-bold text-[#B42318]">
-              Konfirmasi Akhiri Lease — Unit {terminateTarget.unit.unitCode}
-            </h3>
-            <p className="mt-1 text-xs text-gray-600">
-              Tindakan ini akan mencabut relasi penyewa ({terminateTarget.tenant.fullName}) beserta seluruh izin keluarga turunan secara otomatis (FR-RES-006).
+      {/* Confirm Terminate Lease Native Modal (Safe Autofocus on Cancel) */}
+      <AvaraDialog
+        open={Boolean(terminateTarget)}
+        onClose={() => setTerminateTarget(null)}
+        title={terminateTarget ? `Akhiri Lease — Unit ${terminateTarget.unit.unitCode}` : 'Akhiri Lease'}
+        subtitle="Tindakan ini mencabut seluruh akses penyewa & keluarga turunan secara atomik."
+        maxWidthClass="max-w-md"
+      >
+        {terminateTarget && (
+          <div className="space-y-4">
+            <p className="rounded-inner border border-[#FBCAC5] bg-[#FEF3F2] p-3.5 text-xs leading-relaxed text-avara-coral">
+              Penyewa <strong>{terminateTarget.tenant.fullName}</strong> beserta seluruh izin keluarga
+              turunan pada Unit {terminateTarget.unit.unitCode} akan langsung kehilangan akses pintu,
+              IoT, dan CCTV privat.
             </p>
-            <textarea
-              rows={3}
-              required
-              placeholder="Tuliskan alasan terminasi lease (min. 5 karakter)..."
-              value={terminateReason}
-              onChange={(e) => setTerminateReason(e.target.value)}
-              className="mt-3 w-full rounded-lg border border-gray-300 p-2.5 text-sm"
-            />
-            <div className="mt-4 flex justify-end gap-2">
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-avara-navy">
+                Alasan Terminasi (min. 5 karakter)
+              </label>
+              <textarea
+                rows={3}
+                required
+                placeholder="Tuliskan alasan terminasi kontrak..."
+                value={terminateReason}
+                onChange={(e) => setTerminateReason(e.target.value)}
+                className="avara-input w-full p-3 text-xs"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
               <button
                 type="button"
+                autoFocus
                 onClick={() => setTerminateTarget(null)}
-                className="rounded-lg border border-gray-300 px-4 py-2 text-xs font-medium text-gray-700"
+                className="h-10 rounded-inner border border-avara-border px-4 text-xs font-semibold text-avara-ink"
               >
                 Batal
               </button>
@@ -833,14 +1065,14 @@ export function UnitsResidentsPanel({ user }: { user: CurrentStaffUser }) {
                     reason: terminateReason.trim(),
                   })
                 }
-                className="rounded-lg bg-[#B42318] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                className="h-10 rounded-inner bg-avara-coral px-4 text-xs font-semibold text-white disabled:opacity-50"
               >
                 {terminateLeaseMut.isPending ? 'Mencabut...' : 'Ya, Akhiri & Cabut Akses'}
               </button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </AvaraDialog>
     </div>
   );
 }

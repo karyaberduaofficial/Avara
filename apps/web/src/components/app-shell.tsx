@@ -16,6 +16,7 @@ import {
   Package,
   Search,
   ShieldAlert,
+  ShieldCheck,
   Users,
   WifiOff,
   X,
@@ -28,6 +29,7 @@ export interface CurrentStaffUser {
   id: string;
   email: string;
   fullName: string;
+  mfaEnabled?: boolean;
   roles: RoleCode[];
   permissions: PermissionKey[];
 }
@@ -35,26 +37,144 @@ export interface CurrentStaffUser {
 interface NavItemDef {
   id: string;
   label: string;
+  group: 'Operasional Inti' | 'Layanan Gedung' | 'Tata Kelola & Keamanan';
+  subtitle: string;
   requiredPerm?: PermissionKey;
   implemented: boolean;
-  phaseHint?: string;
   icon: typeof LayoutDashboard;
 }
 
 const NAV_ITEMS: NavItemDef[] = [
-  { id: 'overview', label: 'Overview', requiredPerm: 'units:read:scoped', implemented: true, icon: LayoutDashboard },
-  { id: 'units', label: 'Residents & Units', requiredPerm: 'units:read:scoped', implemented: true, icon: Building2 },
-  { id: 'access', label: 'Access Control', requiredPerm: 'access:events:read:scoped', implemented: true, icon: KeyRound },
-  { id: 'devices', label: 'IoT Devices', requiredPerm: 'devices:read:scoped', implemented: true, icon: Cpu },
-  { id: 'maintenance', label: 'Maintenance', requiredPerm: 'maintenance:read:scoped', implemented: true, icon: ClipboardList },
-  { id: 'packages', label: 'Packages', requiredPerm: 'packages:read:scoped', implemented: true, icon: Package },
-  { id: 'visitors', label: 'Visitors', requiredPerm: 'visitors:manage', implemented: true, icon: Users },
-  { id: 'facilities', label: 'Facilities', requiredPerm: 'facilities:manage', implemented: true, icon: CalendarDays },
-  { id: 'comms', label: 'Comms & Emergency', requiredPerm: 'announcements:read', implemented: true, icon: Megaphone },
-  { id: 'cctv', label: 'CCTV & Privacy', requiredPerm: 'cctv:config:manage', implemented: true, icon: Camera },
-  { id: 'billing', label: 'Billing', requiredPerm: 'billing:manage', implemented: true, icon: CreditCard },
-  { id: 'audit', label: 'Audit Logs', requiredPerm: 'audit:read:scoped', implemented: true, icon: ShieldAlert },
+  {
+    id: 'overview',
+    label: 'Overview',
+    group: 'Operasional Inti',
+    subtitle: 'Ringkasan okupansi, perangkat IoT, dan operasional harian AVARA Residence.',
+    requiredPerm: 'units:read:scoped',
+    implemented: true,
+    icon: LayoutDashboard,
+  },
+  {
+    id: 'units',
+    label: 'Residents & Units',
+    group: 'Operasional Inti',
+    subtitle: 'Manajemen unit, kontrak sewa (leases), okupansi, dan direktori penghuni.',
+    requiredPerm: 'units:read:scoped',
+    implemented: true,
+    icon: Building2,
+  },
+  {
+    id: 'access',
+    label: 'Access Control',
+    group: 'Operasional Inti',
+    subtitle: 'Kredensial NFC & Dynamic QR, verifikasi pintu, serta log akses real-time.',
+    requiredPerm: 'access:events:read:scoped',
+    implemented: true,
+    icon: KeyRound,
+  },
+  {
+    id: 'devices',
+    label: 'IoT Devices',
+    group: 'Operasional Inti',
+    subtitle: 'Pemantauan kesehatan MQTT gateway, status perangkat per unit, dan kontrol aman.',
+    requiredPerm: 'devices:read:scoped',
+    implemented: true,
+    icon: Cpu,
+  },
+  {
+    id: 'maintenance',
+    label: 'Maintenance',
+    group: 'Layanan Gedung',
+    subtitle: 'Alur tiket keluhan, penugasan teknisi, lampiran MinIO privat, dan riwayat aset.',
+    requiredPerm: 'maintenance:read:scoped',
+    implemented: true,
+    icon: ClipboardList,
+  },
+  {
+    id: 'packages',
+    label: 'Packages',
+    group: 'Layanan Gedung',
+    subtitle: 'Pencatatan paket resepsionis dan serah terima terverifikasi one-time QR.',
+    requiredPerm: 'packages:read:scoped',
+    implemented: true,
+    icon: Package,
+  },
+  {
+    id: 'visitors',
+    label: 'Visitors',
+    group: 'Layanan Gedung',
+    subtitle: 'Undangan pengunjung, validasi QR berbasis area, dan catatan kehadiran.',
+    requiredPerm: 'visitors:manage',
+    implemented: true,
+    icon: Users,
+  },
+  {
+    id: 'facilities',
+    label: 'Facilities',
+    group: 'Layanan Gedung',
+    subtitle: 'Katalog fasilitas properti, jadwal reservasi anti-bentrok, dan persetujuan.',
+    requiredPerm: 'facilities:manage',
+    implemented: true,
+    icon: CalendarDays,
+  },
+  {
+    id: 'comms',
+    label: 'Comms & Emergency',
+    group: 'Layanan Gedung',
+    subtitle: 'Pengumuman gedung, pusat notifikasi zero-PII, dan respons insiden keamanan.',
+    requiredPerm: 'announcements:read',
+    implemented: true,
+    icon: Megaphone,
+  },
+  {
+    id: 'cctv',
+    label: 'CCTV & Privacy',
+    group: 'Tata Kelola & Keamanan',
+    subtitle: 'Monitoring kamera berbasis matriks privasi (Protected Demo Footage).',
+    requiredPerm: 'cctv:config:manage',
+    implemented: true,
+    icon: Camera,
+  },
+  {
+    id: 'billing',
+    label: 'Billing & Finance',
+    group: 'Tata Kelola & Keamanan',
+    subtitle: 'Invoice multi-item, pembayaran manual, dan audit webhook terverifikasi HMAC.',
+    requiredPerm: 'billing:manage',
+    implemented: true,
+    icon: CreditCard,
+  },
+  {
+    id: 'security',
+    label: 'Roles & MFA',
+    group: 'Tata Kelola & Keamanan',
+    subtitle: 'Matriks role & izin akses RBAC serta pengaturan autentikasi dua faktor TOTP.',
+    implemented: true,
+    icon: ShieldCheck,
+  },
+  {
+    id: 'audit',
+    label: 'Audit Logs',
+    group: 'Tata Kelola & Keamanan',
+    subtitle: 'Rekaman kejadian keamanan dan operasional gedung secara append-only.',
+    requiredPerm: 'audit:read:scoped',
+    implemented: true,
+    icon: ShieldAlert,
+  },
 ];
+
+const NAV_GROUPS: Array<NavItemDef['group']> = [
+  'Operasional Inti',
+  'Layanan Gedung',
+  'Tata Kelola & Keamanan',
+];
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'AV';
+  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
+  return `${parts[0]![0]}${parts[parts.length - 1]![0]}`.toUpperCase();
+}
 
 export function AppShell({
   user,
@@ -101,7 +221,8 @@ export function AppShell({
     if (!item.requiredPerm) return true;
     if (user.permissions.includes(item.requiredPerm)) return true;
     if (item.requiredPerm === 'audit:read:scoped' && user.permissions.includes('audit:read:all')) return true;
-    if (item.requiredPerm === 'access:events:read:scoped' && user.permissions.includes('access:events:read:all')) return true;
+    if (item.requiredPerm === 'access:events:read:scoped' && user.permissions.includes('access:events:read:all'))
+      return true;
     if (item.requiredPerm === 'visitors:manage' && user.permissions.includes('visitors:verify')) return true;
     if (
       item.requiredPerm === 'facilities:manage' &&
@@ -121,65 +242,99 @@ export function AppShell({
     return false;
   });
 
+  const activeNavDef = visibleNav.find((i) => i.id === activeSection) ?? visibleNav[0];
+
   const commandItems: CommandItem[] = visibleNav.map((item) => ({
     id: item.id,
     label: item.label,
-    category: item.implemented ? 'Modul Aktif' : `Terjadwal (${item.phaseHint})`,
+    category: item.group,
     available: item.implemented,
     onSelect: () => onSelectSection(item.id),
   }));
 
-  return (
-    <div className="flex min-h-screen bg-avara-canvas">
-      <aside className="hidden w-64 shrink-0 flex-col border-r border-avara-border bg-avara-navy text-white lg:flex">
-        <div className="border-b border-white/10 px-5 py-5">
-          <div className="text-[11px] font-semibold tracking-widest text-[#E6D6B3]">
-            AVARA MANAGEMENT
+  const renderSidebarNav = (closeOnSelect: boolean) => (
+    <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4" aria-label="Navigasi Utama">
+      {NAV_GROUPS.map((group) => {
+        const groupItems = visibleNav.filter((i) => i.group === group);
+        if (groupItems.length === 0) return null;
+        return (
+          <div key={group}>
+            <div className="px-3 pb-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-avara-gold-accent/80">
+              {group}
+            </div>
+            <div className="space-y-0.5">
+              {groupItems.map((item) => {
+                const Icon = item.icon;
+                const isActive = activeSection === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectSection(item.id);
+                      if (closeOnSelect) setMobileNavOpen(false);
+                    }}
+                    aria-current={isActive ? 'page' : undefined}
+                    className={`group relative flex min-h-[40px] w-full items-center gap-3 rounded-inner px-3 py-2 text-left text-[13px] transition ${
+                      isActive
+                        ? 'bg-white/12 font-semibold text-white'
+                        : 'font-medium text-slate-300 hover:bg-white/6 hover:text-white'
+                    }`}
+                  >
+                    {isActive && (
+                      <span
+                        className="absolute inset-y-2 left-0 w-1 rounded-r-full bg-avara-gold-accent"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <Icon
+                      className={`h-4 w-4 shrink-0 transition ${
+                        isActive ? 'text-avara-gold-accent' : 'text-slate-400 group-hover:text-slate-200'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-          <div className="mt-1 text-sm font-semibold text-white">AVARA Residence</div>
-          <div className="mt-1 text-xs text-slate-300">{user.roles.join(' · ')}</div>
+        );
+      })}
+    </nav>
+  );
+
+  return (
+    <div className="flex min-h-screen bg-avara-canvas text-avara-ink">
+      {/* Desktop Enterprise Sidebar */}
+      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-avara-navy-hover bg-avara-navy text-white lg:flex">
+        <div className="flex items-center gap-3 border-b border-white/10 px-5 py-5">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-avara-gold-accent/35 bg-white/5 text-avara-gold-accent">
+            <Building2 className="h-4.5 w-4.5" aria-hidden="true" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold tracking-[0.2em] text-avara-gold-bg">AVARA</div>
+            <div className="truncate text-xs font-medium text-slate-300">AVARA Residence</div>
+          </div>
         </div>
 
-        <nav className="flex-1 space-y-1 p-3" aria-label="Navigasi Utama">
-          {visibleNav.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeSection === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                disabled={!item.implemented}
-                onClick={() => onSelectSection(item.id)}
-                className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm transition ${
-                  isActive
-                    ? 'bg-white/15 font-semibold text-white'
-                    : item.implemented
-                      ? 'text-slate-200 hover:bg-white/10'
-                      : 'cursor-not-allowed text-slate-400/75'
-                }`}
-              >
-                <span className="flex items-center gap-2.5">
-                  <Icon className="h-4 w-4" aria-hidden="true" />
-                  {item.label}
-                </span>
-                {!item.implemented && item.phaseHint && (
-                  <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
-                    {item.phaseHint}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
+        {renderSidebarNav(false)}
 
         <div className="border-t border-white/10 p-4">
-          <div className="truncate text-xs font-medium text-white">{user.fullName}</div>
-          <div className="truncate text-[11px] text-slate-300">{user.email}</div>
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-avara-gold-accent/40 bg-avara-navy-hover text-xs font-bold text-avara-gold-bg">
+              {getInitials(user.fullName)}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-xs font-semibold text-white">{user.fullName}</div>
+              <div className="truncate text-[11px] text-slate-300/80">{user.roles.join(' · ')}</div>
+            </div>
+          </div>
           <button
             type="button"
             disabled={loggingOut}
             onClick={onLogout}
-            className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs font-medium text-white transition hover:bg-white/10 disabled:opacity-50"
+            className="mt-3 flex h-9 w-full items-center justify-center gap-2 rounded-inner border border-white/15 bg-white/5 px-3 text-xs font-medium text-slate-200 transition hover:bg-white/10 hover:text-white disabled:opacity-50"
           >
             <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
             {loggingOut ? 'Mengakhiri sesi...' : 'Keluar (Revoke Sesi)'}
@@ -187,68 +342,47 @@ export function AppShell({
         </div>
       </aside>
 
+      {/* Main Workspace Area */}
       <div className="flex min-w-0 flex-1 flex-col">
         {isOffline && (
           <div
             role="status"
-            className="flex items-center justify-center gap-2 bg-[#FEF3F2] px-4 py-2 text-xs font-medium text-[#B42318]"
+            className="flex items-center justify-center gap-2 border-b border-[#FBCAC5] bg-[#FEF3F2] px-4 py-2 text-xs font-semibold text-avara-coral"
           >
             <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
             Koneksi jaringan terputus. Data tidak diperbarui hingga kembali online.
           </div>
         )}
 
-        <header className="flex items-center justify-between gap-3 border-b border-avara-border bg-white px-4 py-3.5 sm:px-6">
+        <header className="sticky top-0 z-20 flex items-center justify-between gap-4 border-b border-avara-border bg-white/90 px-4 py-3.5 backdrop-blur-md sm:px-7">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
               aria-label="Buka menu navigasi"
-              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-avara-border text-avara-navy hover:bg-avara-subtle lg:hidden"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-inner border border-avara-border bg-avara-canvas text-avara-navy transition hover:bg-avara-subtle lg:hidden"
             >
               <Menu className="h-5 w-5" aria-hidden="true" />
             </button>
             <div className="min-w-0">
-              <h1 className="truncate text-sm font-semibold text-avara-navy sm:text-base">
-              {activeSection === 'audit'
-                ? 'Append-Only Audit Logs'
-                : activeSection === 'units'
-                  ? 'Residents, Units & Leases'
-                  : activeSection === 'access'
-                    ? 'Smart Access Control & Live Events'
-                    : activeSection === 'devices'
-                      ? 'IoT Devices & MQTT Simulator Monitor'
-                      : activeSection === 'maintenance'
-                        ? 'Maintenance Tickets & Work Orders'
-                        : activeSection === 'packages'
-                          ? 'Package Management & One-Time QR Pickup'
-                          : activeSection === 'visitors'
-                            ? 'Visitor Management & Security Verification'
-                            : activeSection === 'facilities'
-                              ? 'Facility Registry & Concurrency-Safe Booking'
-                              : activeSection === 'comms'
-                                ? 'Announcements, Notifications & Emergency Incidents'
-                                : activeSection === 'cctv'
-                                  ? 'CCTV Privacy Engine (Protected Demo Mode)'
-                                  : activeSection === 'billing'
-                                    ? 'Billing, Invoices & Verified Webhook Logs'
-                                    : 'Operations Overview'}
-            </h1>
-            <p className="truncate text-xs text-gray-500">
-              Zona waktu properti: Asia/Jakarta (WIB) · Backend RBAC Enforcement Aktif
-            </p>
+              <h1 className="truncate text-base font-bold tracking-tight text-avara-navy sm:text-lg">
+                {activeNavDef?.label ?? 'Overview'}
+              </h1>
+              <p className="hidden truncate text-xs text-avara-muted sm:block">
+                {activeNavDef?.subtitle ?? 'Operasional AVARA Residence · Asia/Jakarta (WIB)'}
+              </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex shrink-0 items-center gap-2.5">
             <button
               type="button"
               onClick={() => setCmdOpen(true)}
-              className="hidden items-center gap-2 rounded-lg border border-avara-border bg-avara-subtle px-3 py-1.5 text-xs text-gray-600 transition hover:border-gray-300 sm:flex"
+              className="hidden items-center gap-2.5 rounded-inner border border-avara-border bg-avara-canvas px-3 py-2 text-xs text-avara-muted transition hover:border-avara-border-strong hover:text-avara-navy md:flex"
             >
-              <Search className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Cari perintah...</span>
-              <kbd className="rounded border border-gray-300 bg-white px-1.5 py-0.5 font-mono text-[10px]">
+              <Search className="h-3.5 w-3.5 text-avara-gold" aria-hidden="true" />
+              <span>Navigasi cepat...</span>
+              <kbd className="rounded border border-avara-border bg-white px-1.5 py-0.5 font-mono text-[10px] text-avara-muted">
                 Ctrl+K
               </kbd>
             </button>
@@ -256,13 +390,13 @@ export function AppShell({
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6">{children}</main>
+        <main className="mx-auto w-full max-w-[1440px] flex-1 p-4 sm:p-6 lg:p-7">{children}</main>
       </div>
 
-      {/* Responsive Mobile & Tablet Navigation Drawer (375px & 768px) */}
+      {/* Responsive Mobile & Tablet Navigation Drawer */}
       {mobileNavOpen && (
         <div
-          className="fixed inset-0 z-50 flex bg-black/40 lg:hidden"
+          className="fixed inset-0 z-50 flex bg-avara-navy-deep/55 backdrop-blur-[2px] lg:hidden"
           role="dialog"
           aria-modal="true"
           aria-label="Menu Navigasi AVARA"
@@ -273,11 +407,16 @@ export function AppShell({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
-              <div>
-                <div className="text-[11px] font-semibold tracking-widest text-[#E6D6B3]">
-                  AVARA MANAGEMENT
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-avara-gold-accent/40 bg-white/5 text-avara-gold-accent">
+                  <Building2 className="h-4 w-4" aria-hidden="true" />
                 </div>
-                <div className="text-sm font-semibold text-white">AVARA Residence</div>
+                <div>
+                  <div className="text-[11px] font-bold tracking-[0.2em] text-avara-gold-bg">
+                    AVARA
+                  </div>
+                  <div className="text-xs text-slate-300">AVARA Residence</div>
+                </div>
               </div>
               <button
                 type="button"
@@ -288,39 +427,18 @@ export function AppShell({
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <nav className="flex-1 space-y-1 overflow-y-auto p-3">
-              {visibleNav.map((item) => {
-                const Icon = item.icon;
-                const isActive = activeSection === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    disabled={!item.implemented}
-                    onClick={() => {
-                      onSelectSection(item.id);
-                      setMobileNavOpen(false);
-                    }}
-                    className={`flex min-h-[44px] w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm ${
-                      isActive ? 'bg-white/15 font-semibold text-white' : 'text-slate-200 hover:bg-white/10'
-                    }`}
-                  >
-                    <Icon className="h-4 w-4" aria-hidden="true" />
-                    {item.label}
-                  </button>
-                );
-              })}
-            </nav>
+            {renderSidebarNav(true)}
             <div className="border-t border-white/10 p-4">
-              <div className="truncate text-xs font-medium">{user.fullName}</div>
+              <div className="truncate text-xs font-semibold text-white">{user.fullName}</div>
+              <div className="truncate text-[11px] text-slate-300">{user.roles.join(' · ')}</div>
               <button
                 type="button"
                 disabled={loggingOut}
                 onClick={onLogout}
-                className="mt-2 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs font-medium text-white"
+                className="mt-3 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-inner border border-white/15 bg-white/5 px-3 text-xs font-medium text-white"
               >
                 <LogOut className="h-3.5 w-3.5" />
-                Keluar (Revoke Sesi)
+                {loggingOut ? 'Mengakhiri sesi...' : 'Keluar (Revoke Sesi)'}
               </button>
             </div>
           </aside>

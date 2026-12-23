@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { colors, DOOR_PROGRESS_LABELS, INTEGRATION_MODE_BADGES, layout } from '@avara/ui-tokens';
 import type { DoorCommandProgress } from '@avara/shared-types';
@@ -5,6 +6,7 @@ import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -81,7 +83,10 @@ export default function AccessTabScreen() {
       return;
     }
     const tick = () => {
-      const rem = Math.max(0, Math.floor((new Date(issuedQr.expiresAt).getTime() - Date.now()) / 1000));
+      const rem = Math.max(
+        0,
+        Math.floor((new Date(issuedQr.expiresAt).getTime() - Date.now()) / 1000),
+      );
       setSecondsLeft(rem);
     };
     tick();
@@ -127,76 +132,129 @@ export default function AccessTabScreen() {
   });
 
   const simBadge = INTEGRATION_MODE_BADGES.SIMULATED;
+  const ttlRatio =
+    issuedQr && issuedQr.ttlSeconds > 0
+      ? Math.max(0, Math.min(1, secondsLeft / issuedQr.ttlSeconds))
+      : 0;
 
   return (
     <SafeAreaView style={styles.safe}>
-      <ScrollView contentContainerStyle={styles.container}>
-        <Text style={styles.screenTitle}>Smart Door Access</Text>
+      <ScrollView
+        contentContainerStyle={styles.container}
+        refreshControl={
+          <RefreshControl
+            refreshing={pointsQuery.isFetching || eventsQuery.isFetching}
+            onRefresh={() => {
+              void pointsQuery.refetch();
+              void eventsQuery.refetch();
+            }}
+          />
+        }
+      >
+        <View>
+          <Text style={styles.overline}>SMART ACCESS KEY</Text>
+          <Text style={styles.screenTitle}>Akses Pintu Pintar</Text>
+        </View>
 
         {errorMsg ? (
           <View style={styles.errorBanner} accessibilityRole="alert">
+            <Ionicons name="alert-circle" size={18} color={colors.semantic.dangerText} />
             <Text style={styles.errorText}>{errorMsg}</Text>
           </View>
         ) : null}
 
         {/* Access Point Selector */}
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Pilih Titik Pintu</Text>
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Titik Pintu Tersedia</Text>
           {pointsQuery.isLoading ? (
             <ActivityIndicator color={colors.brand.navy900} />
           ) : (
-            (pointsQuery.data ?? []).map((ap) => {
-              const selected = activeAp?.id === ap.id;
-              return (
-                <Pressable
-                  key={ap.id}
-                  onPress={() => {
-                    setSelectedApId(ap.id);
-                    setIssuedQr(null);
-                    setScanResult(null);
-                    setErrorMsg(null);
-                  }}
-                  style={[styles.apRow, selected && styles.apRowSelected]}
-                >
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.apName}>{ap.name}</Text>
-                    <Text style={styles.meta}>
-                      {ap.locationLabel} · {ap.hasDoorSensor ? 'Sensor Pintu Aktif' : 'Tanpa Sensor Pintu'}
-                    </Text>
-                  </View>
-                  <View style={[styles.badge, { backgroundColor: simBadge.backgroundColor }]}>
-                    <Text style={[styles.badgeText, { color: simBadge.textColor }]}>
-                      {ap.device.integrationMode}
-                    </Text>
-                  </View>
-                </Pressable>
-              );
-            })
+            <View style={styles.apList}>
+              {(pointsQuery.data ?? []).map((ap) => {
+                const selected = activeAp?.id === ap.id;
+                return (
+                  <Pressable
+                    key={ap.id}
+                    onPress={() => {
+                      setSelectedApId(ap.id);
+                      setIssuedQr(null);
+                      setScanResult(null);
+                      setErrorMsg(null);
+                    }}
+                    style={[styles.apRow, selected && styles.apRowSelected]}
+                  >
+                    <View style={[styles.apIcon, selected && styles.apIconSelected]}>
+                      <Ionicons
+                        name={selected ? 'lock-open' : 'lock-closed-outline'}
+                        size={18}
+                        color={selected ? colors.brand.gold200 : colors.brand.navy900}
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.apName}>{ap.name}</Text>
+                      <Text style={styles.meta}>
+                        {ap.locationLabel} ·{' '}
+                        {ap.hasDoorSensor ? 'Sensor Aktif' : 'Tanpa Sensor Pintu'}
+                      </Text>
+                    </View>
+                    <View style={[styles.badge, { backgroundColor: simBadge.backgroundColor }]}>
+                      <Text style={[styles.badgeText, { color: simBadge.textColor }]}>
+                        {ap.device.integrationMode}
+                      </Text>
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
           )}
         </View>
 
-        {/* Dynamic QR Panel */}
+        {/* Exclusive Dynamic QR Studio Card */}
         {activeAp ? (
-          <View style={styles.card}>
-            <Text style={styles.overline}>DYNAMIC QR · ONE-TIME OPAQUE TOKEN (TANPA PII)</Text>
+          <View style={styles.qrStudioCard}>
+            <View style={styles.rowBetween}>
+              <Text style={styles.qrOverline}>DYNAMIC QR PASS · ONE-TIME</Text>
+              <View style={styles.statusDotPill}>
+                <View style={styles.statusDot} />
+                <Text style={styles.statusDotText}>{activeAp.device.lifecycleStatus}</Text>
+              </View>
+            </View>
+
+            <Text style={styles.qrDoorTitle}>{activeAp.name}</Text>
+            <Text style={styles.qrDoorSub}>{activeAp.code} · Opaque Token Tanpa PII</Text>
+
             {issuedQr && secondsLeft > 0 ? (
-              <View style={styles.qrPanel}>
-                <View style={styles.qrFrame}>
-                  <Text style={styles.qrLabel}>DYNAMIC QR AKTIF</Text>
+              <View style={styles.qrActiveBox}>
+                <View style={styles.qrVisualPlate}>
+                  <Ionicons name="qr-code" size={92} color={colors.brand.navy900} />
                   <Text style={styles.qrTokenPreview} numberOfLines={2}>
                     {issuedQr.qrPayload}
                   </Text>
                 </View>
-                <Text style={styles.countdown}>
-                  Berlaku: 00:{String(secondsLeft).padStart(2, '0')} · Sekali Pakai
-                </Text>
+
+                {/* Live Countdown Bar */}
+                <View style={styles.countdownWrap}>
+                  <View style={styles.rowBetween}>
+                    <Text style={styles.countdownLabel}>Masa Berlaku Token</Text>
+                    <Text style={styles.countdownTime}>
+                      00:{String(secondsLeft).padStart(2, '0')}
+                    </Text>
+                  </View>
+                  <View style={styles.progressTrack}>
+                    <View style={[styles.progressFill, { width: `${ttlRatio * 100}%` }]} />
+                  </View>
+                </View>
+
                 <Pressable
                   disabled={simulateScanMut.isPending}
                   onPress={() => simulateScanMut.mutate(issuedQr)}
-                  style={styles.primaryBtn}
+                  style={({ pressed }) => [styles.goldBtn, pressed && styles.pressed]}
                 >
-                  <Text style={styles.primaryBtnText}>
-                    {simulateScanMut.isPending ? 'Memvalidasi di Pintu...' : 'Simulasikan Scan QR di Pintu'}
+                  <Ionicons name="lock-open" size={18} color={colors.brand.navy900} />
+                  <Text style={styles.goldBtnText}>
+                    {simulateScanMut.isPending
+                      ? 'Memvalidasi di Controller...'
+                      : 'Buka Pintu (Scan Simulator)'}
                   </Text>
                 </Pressable>
               </View>
@@ -204,11 +262,12 @@ export default function AccessTabScreen() {
               <Pressable
                 disabled={issueQrMut.isPending}
                 onPress={() => issueQrMut.mutate(activeAp.id)}
-                style={styles.primaryBtn}
+                style={({ pressed }) => [styles.goldBtn, pressed && styles.pressed]}
               >
-                <Text style={styles.primaryBtnText}>
+                <Ionicons name="qr-code-outline" size={18} color={colors.brand.navy900} />
+                <Text style={styles.goldBtnText}>
                   {issueQrMut.isPending
-                    ? 'Menerbitkan Token...'
+                    ? 'Menerbitkan Dynamic QR...'
                     : `Terbitkan Dynamic QR — ${activeAp.code}`}
                 </Text>
               </Pressable>
@@ -216,50 +275,94 @@ export default function AccessTabScreen() {
           </View>
         ) : null}
 
-        {/* Honest 4-Step Access Progress (FR-ACC-013) */}
+        {/* Honest 4-Step Door Command Progress */}
         {scanResult ? (
-          <View style={styles.card}>
-            <Text style={styles.sectionTitle}>
-              Status Perintah Pintu ({DOOR_PROGRESS_LABELS[scanResult.progress]?.label ?? scanResult.progress})
-            </Text>
-            <Text style={styles.meta}>{scanResult.honestMessage}</Text>
-            {scanResult.steps.map((step, i) => (
-              <View key={step.key} style={styles.stepRow}>
-                <Text style={[styles.stepCheck, step.completed ? styles.stepOk : styles.stepNeutral]}>
-                  {step.completed ? '✓' : '•'}
-                </Text>
-                <Text style={styles.stepLabel}>
-                  {i + 1}. {step.label}
+          <View style={styles.successCard}>
+            <View style={styles.rowBetween}>
+              <Text style={styles.sectionTitle}>Status Perintah Pintu</Text>
+              <View style={[styles.badge, { backgroundColor: colors.semantic.successBg }]}>
+                <Text style={[styles.badgeText, { color: colors.semantic.successText }]}>
+                  {DOOR_PROGRESS_LABELS[scanResult.progress]?.label ?? scanResult.progress}
                 </Text>
               </View>
-            ))}
+            </View>
+            <Text style={styles.meta}>{scanResult.honestMessage}</Text>
+            <View style={styles.stepsList}>
+              {scanResult.steps.map((step, i) => (
+                <View key={step.key} style={styles.stepRow}>
+                  <Ionicons
+                    name={step.completed ? 'checkmark-circle' : 'ellipse-outline'}
+                    size={18}
+                    color={
+                      step.completed ? colors.semantic.successText : colors.semantic.warningText
+                    }
+                  />
+                  <Text style={styles.stepLabel}>
+                    {i + 1}. {step.label}
+                  </Text>
+                </View>
+              ))}
+            </View>
           </View>
         ) : null}
 
-        {/* Transparent NFC Note */}
+        {/* NFC Transparency Card */}
         <View style={styles.card}>
-          <Text style={styles.sectionTitle}>NFC Access Credential</Text>
+          <View style={styles.rowIconTitle}>
+            <Ionicons name="card-outline" size={18} color={colors.brand.gold600} />
+            <Text style={styles.sectionTitle}>NFC Access Credential</Text>
+          </View>
           <Text style={styles.meta}>
-            Mendukung kartu fisik MIFARE DESFire EV2/EV3 (tanpa UID statis). Emulasi NFC pada iOS dibatasi entitlement komersial Apple sehingga Dynamic QR adalah metode utama lintas Android & iOS.
+            Mendukung kartu fisik MIFARE DESFire EV2/EV3 (tanpa UID statis). Karena pembatasan
+            entitlement HCE pada iOS, Dynamic QR merupakan metode universal lintas Android &amp; iOS.
           </Text>
         </View>
 
-        {/* Recent Access Events */}
+        {/* Access History */}
         <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Riwayat Akses Pintu Terbaru</Text>
+          <View style={styles.rowIconTitle}>
+            <Ionicons name="time-outline" size={18} color={colors.brand.navy900} />
+            <Text style={styles.sectionTitle}>Riwayat Akses Pintu Terbaru</Text>
+          </View>
           {(eventsQuery.data ?? []).length === 0 ? (
             <Text style={styles.meta}>Belum ada riwayat akses pintu.</Text>
           ) : (
-            (eventsQuery.data ?? []).map((ev) => (
-              <View key={ev.id} style={styles.eventRow}>
-                <Text style={styles.apName}>
-                  {ev.accessPointName} · {ev.decision}
-                </Text>
-                <Text style={styles.meta}>
-                  {DOOR_PROGRESS_LABELS[ev.progress]?.label ?? ev.progress} ({ev.reasonCode})
-                </Text>
-              </View>
-            ))
+            (eventsQuery.data ?? []).map((ev) => {
+              const granted = ev.decision === 'GRANTED';
+              return (
+                <View key={ev.id} style={styles.eventRow}>
+                  <View style={styles.rowBetween}>
+                    <Text style={styles.apName}>{ev.accessPointName}</Text>
+                    <View
+                      style={[
+                        styles.badge,
+                        {
+                          backgroundColor: granted
+                            ? colors.semantic.successBg
+                            : colors.semantic.dangerBg,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.badgeText,
+                          {
+                            color: granted
+                              ? colors.semantic.successText
+                              : colors.semantic.dangerText,
+                          },
+                        ]}
+                      >
+                        {ev.decision}
+                      </Text>
+                    </View>
+                  </View>
+                  <Text style={styles.meta}>
+                    {DOOR_PROGRESS_LABELS[ev.progress]?.label ?? ev.progress} · {ev.reasonCode}
+                  </Text>
+                </View>
+              );
+            })
           )}
         </View>
       </ScrollView>
@@ -269,70 +372,149 @@ export default function AccessTabScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.neutral.canvas },
-  container: { padding: layout.spacing.lg, gap: layout.spacing.md },
-  screenTitle: { color: colors.brand.navy900, fontSize: 22, fontWeight: '700' },
+  container: { padding: layout.spacing.lg, gap: 16, paddingBottom: 32 },
+  overline: {
+    color: colors.brand.gold600,
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 1.4,
+  },
+  screenTitle: { color: colors.brand.navy900, fontSize: 22, fontWeight: '800', marginTop: 2 },
   errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     backgroundColor: colors.semantic.dangerBg,
     borderColor: colors.semantic.dangerBorder,
     borderWidth: 1,
     borderRadius: layout.radius.md,
-    padding: layout.spacing.md,
+    padding: 12,
   },
-  errorText: { color: colors.semantic.dangerText, fontSize: 13, fontWeight: '500' },
+  errorText: { flex: 1, color: colors.semantic.dangerText, fontSize: 12, fontWeight: '600' },
+  section: { gap: 10 },
+  sectionTitle: { color: colors.brand.navy900, fontSize: 15, fontWeight: '700' },
+  apList: { gap: 8 },
+  apRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.neutral.surface,
+    padding: 12,
+    borderRadius: layout.radius.lg,
+    borderWidth: 1,
+    borderColor: colors.neutral.border,
+    gap: 10,
+  },
+  apRowSelected: {
+    borderColor: colors.brand.navy900,
+    backgroundColor: '#FFFDF8',
+  },
+  apIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 11,
+    backgroundColor: colors.neutral.surfaceSubtle,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  apIconSelected: { backgroundColor: colors.brand.navy900 },
+  apName: { color: colors.brand.navy900, fontSize: 14, fontWeight: '700' },
+  meta: { color: colors.neutral.textSecondary, fontSize: 12, lineHeight: 17 },
+  badge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999 },
+  badgeText: { fontSize: 10, fontWeight: '700' },
+  qrStudioCard: {
+    backgroundColor: colors.brand.navy900,
+    borderRadius: layout.radius.xl,
+    padding: 20,
+    gap: 10,
+    shadowColor: colors.brand.navy950,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.16,
+    shadowRadius: 18,
+    elevation: 6,
+  },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  qrOverline: {
+    color: colors.brand.gold500,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.4,
+  },
+  statusDotPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  statusDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#34D399' },
+  statusDotText: { color: '#FFFFFF', fontSize: 10, fontWeight: '700' },
+  qrDoorTitle: { color: '#FFFFFF', fontSize: 19, fontWeight: '800', marginTop: 2 },
+  qrDoorSub: { color: '#CBD5E1', fontSize: 12, marginBottom: 4 },
+  qrActiveBox: { gap: 12, marginTop: 4 },
+  qrVisualPlate: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 18,
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 2,
+    borderColor: colors.brand.gold200,
+  },
+  qrTokenPreview: {
+    color: colors.brand.navy900,
+    fontSize: 11,
+    fontFamily: 'monospace',
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  countdownWrap: { gap: 6 },
+  countdownLabel: { color: '#CBD5E1', fontSize: 11, fontWeight: '600' },
+  countdownTime: { color: colors.brand.gold200, fontSize: 13, fontWeight: '800', fontFamily: 'monospace' },
+  progressTrack: {
+    height: 6,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    overflow: 'hidden',
+  },
+  progressFill: { height: '100%', backgroundColor: colors.brand.gold500, borderRadius: 999 },
+  goldBtn: {
+    minHeight: 50,
+    borderRadius: layout.radius.md,
+    backgroundColor: colors.brand.gold100,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+  },
+  goldBtnText: { color: colors.brand.navy900, fontSize: 14, fontWeight: '800' },
+  pressed: { opacity: 0.88 },
+  successCard: {
+    backgroundColor: colors.neutral.surface,
+    borderColor: colors.semantic.successBorder,
+    borderWidth: 1,
+    borderRadius: layout.radius.lg,
+    padding: 16,
+    gap: 8,
+  },
+  stepsList: { gap: 6, marginTop: 4 },
+  stepRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  stepLabel: { fontSize: 13, color: colors.neutral.textPrimary, fontWeight: '500' },
   card: {
     backgroundColor: colors.neutral.surface,
     borderColor: colors.neutral.border,
     borderWidth: 1,
     borderRadius: layout.radius.lg,
-    padding: layout.spacing.lg,
+    padding: 16,
     gap: 8,
   },
-  overline: { color: colors.brand.gold600, fontSize: 11, fontWeight: '700', letterSpacing: 0.8 },
-  sectionTitle: { color: colors.brand.navy900, fontSize: 15, fontWeight: '700' },
-  apRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 12,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: colors.neutral.border,
-    gap: 8,
-  },
-  apRowSelected: { borderColor: colors.brand.navy900, backgroundColor: colors.neutral.surfaceSubtle },
-  apName: { color: colors.brand.navy900, fontSize: 14, fontWeight: '600' },
-  meta: { color: colors.neutral.textSecondary, fontSize: 12, lineHeight: 17 },
-  badge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999 },
-  badgeText: { fontSize: 10, fontWeight: '700' },
-  qrPanel: { alignItems: 'center', gap: 10, marginTop: 6 },
-  qrFrame: {
-    width: '100%',
-    backgroundColor: colors.brand.navy900,
-    borderRadius: 14,
-    padding: 20,
-    alignItems: 'center',
-    gap: 8,
-  },
-  qrLabel: { color: colors.brand.gold100, fontSize: 12, fontWeight: '700', letterSpacing: 1 },
-  qrTokenPreview: { color: '#FFFFFF', fontSize: 12, fontFamily: 'monospace', textAlign: 'center' },
-  countdown: { color: colors.semantic.warningText, fontSize: 13, fontWeight: '700' },
-  primaryBtn: {
-    width: '100%',
-    minHeight: layout.touchTargetMinPx,
-    borderRadius: layout.radius.md,
-    backgroundColor: colors.brand.navy900,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 14,
-  },
-  primaryBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '600' },
-  stepRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 4 },
-  stepCheck: { fontSize: 14, fontWeight: '700' },
-  stepOk: { color: colors.semantic.successText },
-  stepNeutral: { color: colors.semantic.warningText },
-  stepLabel: { fontSize: 13, color: colors.neutral.textPrimary },
+  rowIconTitle: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   eventRow: {
     borderTopWidth: 1,
     borderTopColor: colors.neutral.border,
-    paddingTop: 8,
+    paddingTop: 10,
+    gap: 3,
   },
 });

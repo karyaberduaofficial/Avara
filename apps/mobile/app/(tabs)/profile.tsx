@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { colors, layout } from '@avara/ui-tokens';
 import React, { useEffect, useState } from 'react';
@@ -42,6 +43,14 @@ interface MyAuditResponse {
     result: string;
     occurredAt: string;
   }>;
+}
+
+function getInitials(name?: string): string {
+  if (!name) return 'AV';
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  return parts.length > 1
+    ? `${parts[0]![0]}${parts[parts.length - 1]![0]}`.toUpperCase()
+    : parts[0]!.slice(0, 2).toUpperCase();
 }
 
 export default function ProfileTabScreen() {
@@ -161,33 +170,47 @@ export default function ProfileTabScreen() {
       setDeactivateOpen(false);
       Alert.alert(
         'Akun Dinonaktifkan',
-        'Akun Anda telah dinonaktifkan dan seluruh sesi serta kredensial akses telah dicabut secara instan.',
+        'Akun Anda telah dinonaktifkan dan seluruh sesi serta kredensial akses telah dicabut instan.',
       );
       await logout();
     },
     onError: (err: Error) => Alert.alert('Gagal Menutup Akun', err.message),
   });
 
-  const handleAccountDeletionToggle = () => {
-    setDeactivateOpen((prev) => !prev);
-  };
-
   return (
     <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={styles.container}>
+        {/* Deep Navy Resident Identity Header */}
+        <View style={styles.identityBanner}>
+          <View style={styles.avatarLg}>
+            <Text style={styles.avatarLgText}>{getInitials(user?.fullName)}</Text>
+          </View>
+          <View style={{ flex: 1, gap: 3 }}>
+            <Text style={styles.identityName}>{user?.fullName ?? 'Penghuni AVARA'}</Text>
+            <Text style={styles.identityEmail}>{user?.email ?? '—'}</Text>
+            <View style={styles.identityPills}>
+              <View style={styles.goldTag}>
+                <Text style={styles.goldTagText}>{user?.roles.join(' · ') ?? 'RESIDENT'}</Text>
+              </View>
+              {primaryRel ? (
+                <View style={styles.navySubTag}>
+                  <Text style={styles.navySubTagText}>Unit {primaryRel.unit.unitCode}</Text>
+                </View>
+              ) : null}
+            </View>
+          </View>
+        </View>
+
         {statusMessage ? (
           <View style={styles.infoBanner}>
+            <Ionicons name="checkmark-circle" size={18} color={colors.semantic.infoText} />
             <Text style={styles.infoBannerText}>{statusMessage}</Text>
           </View>
         ) : null}
 
-        {/* Edit Profile (FR-RES-001, FR-NOT-005) */}
+        {/* Edit Profile & Privacy Preferences */}
         <View style={styles.card}>
-          <Text style={styles.overline}>PROFIL & PRIVASI PENGHUNI</Text>
-          <Text style={styles.meta}>
-            {user?.email ?? '-'} · {user?.roles.join(', ') ?? '-'}
-          </Text>
-
+          <Text style={styles.overline}>PROFIL &amp; PRIVASI PENGHUNI</Text>
           <Text style={styles.label}>Nama Lengkap</Text>
           <TextInput style={styles.input} value={fullName} onChangeText={setFullName} />
 
@@ -200,8 +223,15 @@ export default function ProfileTabScreen() {
           />
 
           <View style={styles.switchRow}>
-            <Text style={styles.switchLabel}>Sembunyikan info sensitif pada lock screen</Text>
-            <Switch value={hideLockScreenPii} onValueChange={setHideLockScreenPii} />
+            <View style={{ flex: 1, paddingRight: 12 }}>
+              <Text style={styles.switchLabel}>Sembunyikan info sensitif di lock screen</Text>
+              <Text style={styles.meta}>Notifikasi tampil tanpa nomor unit atau nama lengkap.</Text>
+            </View>
+            <Switch
+              value={hideLockScreenPii}
+              onValueChange={setHideLockScreenPii}
+              trackColor={{ false: colors.neutral.borderStrong, true: colors.brand.navy900 }}
+            />
           </View>
 
           <Pressable
@@ -211,22 +241,26 @@ export default function ProfileTabScreen() {
             style={styles.primaryBtn}
           >
             <Text style={styles.primaryBtnText}>
-              {saveProfileMut.isPending ? 'Menyimpan...' : 'Simpan Profil'}
+              {saveProfileMut.isPending ? 'Menyimpan...' : 'Simpan Perubahan Profil'}
             </Text>
           </Pressable>
         </View>
 
-        {/* Family Access Management (FR-FAM-001..003) */}
+        {/* Family Access Management */}
         {primaryRel ? (
           <View style={styles.card}>
-            <Text style={styles.sectionTitle}>
-              Anggota Unit {primaryRel.unit.unitCode} ({primaryRel.unit.occupancyMode})
-            </Text>
+            <View style={styles.rowBetween}>
+              <Text style={styles.sectionTitle}>Anggota Unit {primaryRel.unit.unitCode}</Text>
+              <Text style={styles.meta}>{primaryRel.unit.occupancyMode}</Text>
+            </View>
             {membersQuery.isLoading ? (
               <ActivityIndicator color={colors.brand.navy900} />
             ) : (
               (membersQuery.data?.relationships ?? []).map((m) => (
                 <View key={m.id} style={styles.memberRow}>
+                  <View style={styles.memberAvatar}>
+                    <Text style={styles.memberAvatarText}>{getInitials(m.user.fullName)}</Text>
+                  </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.memberName}>{m.user.fullName}</Text>
                     <Text style={styles.meta}>
@@ -247,7 +281,7 @@ export default function ProfileTabScreen() {
 
             {canManageFamily ? (
               <View style={styles.inviteBox}>
-                <Text style={styles.label}>Undang Anggota Keluarga</Text>
+                <Text style={styles.label}>Undang Anggota Keluarga (Akses Terbatas)</Text>
                 <TextInput
                   style={styles.input}
                   autoCapitalize="none"
@@ -269,8 +303,9 @@ export default function ProfileTabScreen() {
                   onPress={() => inviteFamilyMut.mutate()}
                   style={styles.secondaryBtn}
                 >
+                  <Ionicons name="person-add-outline" size={16} color={colors.brand.navy900} />
                   <Text style={styles.secondaryBtnText}>
-                    {inviteFamilyMut.isPending ? 'Memproses...' : '+ Undang Anggota Keluarga'}
+                    {inviteFamilyMut.isPending ? 'Memproses...' : 'Undang Anggota Keluarga'}
                   </Text>
                 </Pressable>
               </View>
@@ -282,7 +317,7 @@ export default function ProfileTabScreen() {
           </View>
         ) : null}
 
-        {/* Personal Activity History (FR-LOG-004) */}
+        {/* Personal Activity Timeline */}
         <View style={styles.card}>
           <Text style={styles.sectionTitle}>Riwayat Aktivitas Saya</Text>
           {(activityQuery.data?.items ?? []).length === 0 ? (
@@ -290,30 +325,36 @@ export default function ProfileTabScreen() {
           ) : (
             (activityQuery.data?.items ?? []).map((item) => (
               <View key={item.id} style={styles.activityRow}>
-                <Text style={styles.activityAction}>{item.action}</Text>
-                <Text style={styles.meta}>
-                  {item.result} · {new Date(item.occurredAt).toLocaleString('id-ID')}
-                </Text>
+                <View style={styles.activityDot} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.activityAction}>{item.action}</Text>
+                  <Text style={styles.meta}>
+                    {item.result} · {new Date(item.occurredAt).toLocaleString('id-ID')}
+                  </Text>
+                </View>
               </View>
             ))
           )}
         </View>
 
+        {/* Account Deactivation & Logout */}
         <Pressable
           accessibilityRole="button"
-          onPress={handleAccountDeletionToggle}
+          onPress={() => setDeactivateOpen((prev) => !prev)}
           style={styles.secondaryBtn}
         >
+          <Ionicons name="shield-outline" size={16} color={colors.brand.navy900} />
           <Text style={styles.secondaryBtnText}>
             {deactivateOpen ? 'Batal Penonaktifan Akun' : 'Ajukan Penonaktifan / Hapus Akun'}
           </Text>
         </Pressable>
 
         {deactivateOpen ? (
-          <View style={styles.card}>
-            <Text style={styles.sectionTitle}>Konfirmasi Penonaktifan Akun</Text>
+          <View style={styles.dangerCard}>
+            <Text style={styles.dangerTitle}>Konfirmasi Penonaktifan Akun</Text>
             <Text style={styles.meta}>
-              Menonaktifkan akun akan mencabut seluruh sesi aktif, kredensial akses pintu, dan token QR secara permanen hingga diaktifkan kembali oleh Building Management.
+              Menonaktifkan akun akan mencabut seluruh sesi aktif, kredensial pintu, dan token QR
+              hingga diaktifkan kembali oleh Building Management.
             </Text>
             <TextInput
               style={styles.input}
@@ -342,6 +383,7 @@ export default function ProfileTabScreen() {
           onPress={handleLogout}
           style={[styles.dangerBtn, loggingOut && { opacity: 0.6 }]}
         >
+          <Ionicons name="log-out-outline" size={17} color="#FFFFFF" />
           <Text style={styles.dangerBtnText}>
             {loggingOut ? 'Mencabut sesi...' : 'Keluar (Revoke Sesi)'}
           </Text>
@@ -353,34 +395,85 @@ export default function ProfileTabScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.neutral.canvas },
-  container: { padding: layout.spacing.lg, gap: layout.spacing.lg },
+  container: { padding: layout.spacing.lg, gap: 16, paddingBottom: 36 },
+  identityBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    backgroundColor: colors.brand.navy900,
+    borderRadius: layout.radius.xl,
+    padding: 18,
+  },
+  avatarLg: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: colors.brand.navy800,
+    borderWidth: 2,
+    borderColor: colors.brand.gold500,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarLgText: { color: colors.brand.gold100, fontSize: 18, fontWeight: '800' },
+  identityName: { color: '#FFFFFF', fontSize: 18, fontWeight: '800' },
+  identityEmail: { color: '#CBD5E1', fontSize: 12 },
+  identityPills: { flexDirection: 'row', gap: 6, marginTop: 4, flexWrap: 'wrap' },
+  goldTag: {
+    backgroundColor: 'rgba(197, 164, 109, 0.22)',
+    borderColor: 'rgba(197, 164, 109, 0.45)',
+    borderWidth: 1,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  goldTagText: { color: colors.brand.gold100, fontSize: 10, fontWeight: '700' },
+  navySubTag: {
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  navySubTagText: { color: '#FFFFFF', fontSize: 10, fontWeight: '700' },
   infoBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     backgroundColor: colors.semantic.infoBg,
     borderColor: colors.semantic.infoBorder,
     borderWidth: 1,
     borderRadius: layout.radius.md,
-    padding: layout.spacing.md,
+    padding: 12,
   },
-  infoBannerText: { color: colors.semantic.infoText, fontSize: 13, fontWeight: '500' },
+  infoBannerText: { flex: 1, color: colors.semantic.infoText, fontSize: 12, fontWeight: '600' },
   card: {
     backgroundColor: colors.neutral.surface,
     borderColor: colors.neutral.border,
     borderWidth: 1,
     borderRadius: layout.radius.lg,
-    padding: layout.spacing.lg,
+    padding: 16,
     gap: 8,
   },
-  overline: { color: colors.brand.gold600, fontSize: 11, fontWeight: '700', letterSpacing: 1 },
-  sectionTitle: { color: colors.brand.navy900, fontSize: 15, fontWeight: '700' },
+  dangerCard: {
+    backgroundColor: colors.semantic.dangerBg,
+    borderColor: colors.semantic.dangerBorder,
+    borderWidth: 1,
+    borderRadius: layout.radius.lg,
+    padding: 16,
+    gap: 10,
+  },
+  dangerTitle: { color: colors.semantic.dangerText, fontSize: 15, fontWeight: '800' },
+  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  overline: { color: colors.brand.gold600, fontSize: 11, fontWeight: '700', letterSpacing: 1.2 },
+  sectionTitle: { color: colors.brand.navy900, fontSize: 15, fontWeight: '800' },
   meta: { color: colors.neutral.textSecondary, fontSize: 12, lineHeight: 17 },
-  label: { color: colors.neutral.textPrimary, fontSize: 12, fontWeight: '600', marginTop: 4 },
+  label: { color: colors.brand.navy900, fontSize: 12, fontWeight: '700', marginTop: 4 },
   input: {
     minHeight: layout.touchTargetMinPx,
     borderColor: colors.neutral.borderStrong,
     borderWidth: 1,
     borderRadius: layout.radius.md,
     backgroundColor: colors.neutral.canvas,
-    paddingHorizontal: layout.spacing.md,
+    paddingHorizontal: 13,
     fontSize: 14,
     color: colors.neutral.textPrimary,
   },
@@ -389,27 +482,37 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     marginTop: 6,
+    paddingVertical: 4,
   },
-  switchLabel: { flex: 1, fontSize: 13, color: colors.neutral.textPrimary, paddingRight: 12 },
+  switchLabel: { fontSize: 13, fontWeight: '600', color: colors.brand.navy900 },
   memberRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 10,
     borderTopWidth: 1,
     borderTopColor: colors.neutral.border,
     paddingTop: 10,
     marginTop: 4,
   },
-  memberName: { fontSize: 14, fontWeight: '600', color: colors.brand.navy900 },
+  memberAvatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.brand.gold100,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  memberAvatarText: { color: colors.brand.navy900, fontSize: 12, fontWeight: '800' },
+  memberName: { fontSize: 14, fontWeight: '700', color: colors.brand.navy900 },
   revokeChip: {
     backgroundColor: colors.semantic.dangerBg,
     borderColor: colors.semantic.dangerBorder,
     borderWidth: 1,
-    paddingHorizontal: 12,
+    paddingHorizontal: 11,
     paddingVertical: 6,
     borderRadius: 8,
   },
-  revokeChipText: { color: colors.semantic.dangerText, fontSize: 12, fontWeight: '600' },
+  revokeChipText: { color: colors.semantic.dangerText, fontSize: 12, fontWeight: '700' },
   inviteBox: {
     marginTop: 8,
     paddingTop: 10,
@@ -418,36 +521,50 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   activityRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
     borderTopWidth: 1,
     borderTopColor: colors.neutral.border,
-    paddingTop: 8,
+    paddingTop: 9,
   },
-  activityAction: { fontSize: 12, fontWeight: '700', color: colors.brand.navy900 },
+  activityDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: colors.brand.gold500,
+    marginTop: 5,
+  },
+  activityAction: { fontSize: 12, fontWeight: '700', color: colors.brand.navy900, fontFamily: 'monospace' },
   primaryBtn: {
-    marginTop: 8,
+    marginTop: 6,
     minHeight: layout.touchTargetMinPx,
     borderRadius: layout.radius.md,
     backgroundColor: colors.brand.navy900,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  primaryBtnText: { color: colors.neutral.surface, fontSize: 14, fontWeight: '600' },
+  primaryBtnText: { color: colors.neutral.surface, fontSize: 14, fontWeight: '700' },
   secondaryBtn: {
     minHeight: layout.touchTargetMinPx,
     borderRadius: layout.radius.md,
     borderColor: colors.neutral.borderStrong,
     borderWidth: 1,
     backgroundColor: colors.neutral.surface,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 8,
   },
-  secondaryBtnText: { color: colors.neutral.textPrimary, fontSize: 13, fontWeight: '600' },
+  secondaryBtnText: { color: colors.brand.navy900, fontSize: 13, fontWeight: '700' },
   dangerBtn: {
     minHeight: layout.touchTargetMinPx,
     borderRadius: layout.radius.md,
     backgroundColor: colors.semantic.dangerText,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 8,
   },
-  dangerBtnText: { color: colors.neutral.surface, fontSize: 14, fontWeight: '600' },
+  dangerBtnText: { color: colors.neutral.surface, fontSize: 14, fontWeight: '700' },
 });

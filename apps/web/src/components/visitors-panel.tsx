@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { apiRequest, formatJakartaDateTime } from '@/lib/api';
 import type { CurrentStaffUser } from './app-shell';
 import { StatusBadge, type BadgeTone } from './status-badge';
+import { useToast } from './toast-provider';
 
 interface VisitorRow {
   id: string;
@@ -31,10 +32,11 @@ function invTone(status: string): BadgeTone {
 
 export function VisitorsPanel({ user }: { user: CurrentStaffUser }) {
   const qc = useQueryClient();
+  const { notify } = useToast();
   const canVerify = user.permissions.includes('visitors:verify');
+
   const [token, setToken] = useState('');
   const [accessPointId, setAccessPointId] = useState('');
-  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
   const invQuery = useQuery({
@@ -52,7 +54,6 @@ export function VisitorsPanel({ user }: { user: CurrentStaffUser }) {
     e.preventDefault();
     if (!token.trim() || !accessPointId) return;
     setBusy(true);
-    setFeedback(null);
     try {
       const res = await apiRequest<{
         decision: string;
@@ -65,13 +66,13 @@ export function VisitorsPanel({ user }: { user: CurrentStaffUser }) {
         body: JSON.stringify({ token: token.trim(), accessPointId }),
       });
       setToken('');
-      setFeedback({
-        type: 'ok',
-        text: `GRANTED: Tamu ${res.visitorName} (Unit ${res.unitCode}) terverifikasi (${res.usedCount}/${res.maxUses}).`,
-      });
+      notify(
+        `GRANTED: Tamu ${res.visitorName} (Unit ${res.unitCode}) terverifikasi (${res.usedCount}/${res.maxUses}).`,
+        'success',
+      );
       await qc.invalidateQueries({ queryKey: ['visitors-invitations'] });
     } catch (err) {
-      setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'QR Visitor ditolak.' });
+      notify(err instanceof Error ? err.message : 'QR Visitor ditolak.', 'danger');
     } finally {
       setBusy(false);
     }
@@ -79,13 +80,12 @@ export function VisitorsPanel({ user }: { user: CurrentStaffUser }) {
 
   async function handlePresence(id: string, kind: 'check-in' | 'check-out') {
     setBusy(true);
-    setFeedback(null);
     try {
       await apiRequest(`/visitors/${id}/${kind}`, { method: 'POST', body: '{}' });
-      setFeedback({ type: 'ok', text: `Event ${kind.toUpperCase()} tercatat.` });
+      notify(`Event ${kind.toUpperCase()} tercatat pada log kunjungan.`, 'success');
       await qc.invalidateQueries({ queryKey: ['visitors-invitations'] });
     } catch (err) {
-      setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Gagal mencatat event.' });
+      notify(err instanceof Error ? err.message : 'Gagal mencatat event.', 'danger');
     } finally {
       setBusy(false);
     }
@@ -95,46 +95,75 @@ export function VisitorsPanel({ user }: { user: CurrentStaffUser }) {
     setBusy(true);
     try {
       await apiRequest(`/visitors/invitations/${id}/cancel`, { method: 'POST', body: '{}' });
-      setFeedback({ type: 'ok', text: 'Undangan tamu dibatalkan dan token QR dicabut instan.' });
+      notify('Undangan tamu dibatalkan dan token QR dicabut instan.', 'info');
       await qc.invalidateQueries({ queryKey: ['visitors-invitations'] });
     } catch (err) {
-      setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Gagal membatalkan.' });
+      notify(err instanceof Error ? err.message : 'Gagal membatalkan.', 'danger');
     } finally {
       setBusy(false);
     }
   }
 
   const invitations = invQuery.data ?? [];
+  const activeCount = invitations.filter((i) => i.status === 'ACTIVE').length;
+  const usedCount = invitations.filter((i) => i.status === 'USED').length;
 
   return (
     <div className="space-y-6">
-      {feedback && (
-        <div
-          className={`rounded-xl border px-4 py-3 text-sm ${
-            feedback.type === 'ok'
-              ? 'border-[#ABEFC6] bg-[#ECFDF3] text-[#067647]'
-              : 'border-[#FECDCA] bg-[#FEF3F2] text-[#B42318]'
-          }`}
-        >
-          {feedback.text}
-        </div>
-      )}
-
-      {canVerify && (
-        <form onSubmit={handleValidate} className="space-y-3 rounded-xl border border-avara-border bg-white p-5">
-          <div className="flex items-center gap-2 text-sm font-semibold text-avara-navy">
-            <QrCode className="h-4 w-4" />
-            Security Visitor QR Validator (Area Enforcement FR-TMP-003)
+      {/* Visitor Activity Summary */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="avara-surface flex items-center justify-between p-5">
+          <div>
+            <div className="text-xs font-semibold text-avara-muted">Total Undangan</div>
+            <div className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-avara-navy">
+              {invitations.length}
+            </div>
           </div>
-          <p className="text-xs text-gray-500">
-            Akses masuk Lobby TIDAK otomatis membuka pintu Unit. Pilih titik pintu yang dipindai untuk memverifikasi izin area eksplisit.
-          </p>
+          <StatusBadge label="ALL PASSES" tone="gold" />
+        </div>
+        <div className="avara-surface flex items-center justify-between p-5">
+          <div>
+            <div className="text-xs font-semibold text-avara-muted">QR Tamu Aktif</div>
+            <div className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-avara-navy">
+              {activeCount}
+            </div>
+          </div>
+          <StatusBadge label="ACTIVE" tone="info" />
+        </div>
+        <div className="avara-surface flex items-center justify-between p-5">
+          <div>
+            <div className="text-xs font-semibold text-avara-muted">Terverifikasi Masuk</div>
+            <div className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-avara-navy">
+              {usedCount}
+            </div>
+          </div>
+          <StatusBadge label="USED" tone="success" />
+        </div>
+      </div>
+
+      {/* Security Area-Enforced QR Validator */}
+      {canVerify && (
+        <form onSubmit={handleValidate} className="avara-surface space-y-4 p-6">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-avara-navy text-avara-gold-accent">
+              <QrCode className="h-4.5 w-4.5" />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-avara-navy">
+                Security Visitor QR Validator (Area Enforcement)
+              </h2>
+              <p className="text-xs text-avara-muted">
+                Akses masuk Lobby tidak otomatis membuka pintu unit. Pilih titik akses untuk validasi izin area eksplisit.
+              </p>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <select
               required
               value={accessPointId}
               onChange={(e) => setAccessPointId(e.target.value)}
-              className="rounded-lg border border-avara-border px-3 py-2 text-xs"
+              className="avara-input h-10 px-3 text-xs"
             >
               <option value="">Pilih Titik Akses / Pintu...</option>
               {(apQuery.data ?? []).map((ap) => (
@@ -148,12 +177,12 @@ export function VisitorsPanel({ user }: { user: CurrentStaffUser }) {
               placeholder="Token QR Tamu (avv_...)"
               value={token}
               onChange={(e) => setToken(e.target.value)}
-              className="rounded-lg border border-avara-border px-3 py-2 font-mono text-xs"
+              className="avara-input h-10 px-3.5 font-mono text-xs"
             />
             <button
               type="submit"
               disabled={busy}
-              className="rounded-lg bg-avara-navy px-4 py-2 text-xs font-medium text-white disabled:opacity-50"
+              className="h-10 rounded-inner bg-avara-navy px-4 text-xs font-semibold text-white transition hover:bg-avara-navy-hover disabled:opacity-50"
             >
               Validasi QR Tamu
             </button>
@@ -161,84 +190,89 @@ export function VisitorsPanel({ user }: { user: CurrentStaffUser }) {
         </form>
       )}
 
-      <section className="rounded-xl border border-avara-border bg-white">
-        <div className="flex items-center justify-between border-b border-avara-border px-5 py-4">
-          <div className="flex items-center gap-2">
-            <Users className="h-5 w-5 text-avara-navy" />
+      {/* Visitor Table */}
+      <section className="avara-surface overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-avara-border px-6 py-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-avara-gold-bg text-avara-gold">
+              <Users className="h-4.5 w-4.5" />
+            </div>
             <div>
-              <h2 className="text-sm font-semibold text-avara-navy">Undangan &amp; Log Kunjungan Tamu</h2>
-              <p className="text-xs text-gray-500">Mendukung Guest, Family Visitor, Housekeeping, Maintenance, dan Delivery.</p>
+              <h2 className="text-sm font-bold text-avara-navy">Undangan &amp; Log Kunjungan Tamu</h2>
+              <p className="text-xs text-avara-muted">
+                Guest, Family Visitor, Housekeeping, Maintenance, dan Delivery dengan kuota dan masa berlaku.
+              </p>
             </div>
           </div>
           <button
             type="button"
             onClick={() => void invQuery.refetch()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-avara-border px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-avara-subtle"
+            className="inline-flex h-9 items-center gap-1.5 rounded-inner border border-avara-border bg-white px-3 text-xs font-semibold text-avara-navy hover:bg-avara-subtle"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             Segarkan
           </button>
         </div>
 
-        <div className="overflow-x-auto">
+        <div tabIndex={0} role="region" aria-label="Tabel undangan pengunjung" className="avara-table-region">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-avara-border bg-avara-subtle text-xs uppercase text-gray-600">
+            <thead className="border-b border-avara-border bg-avara-subtle/80 text-[11px] uppercase tracking-wider text-avara-muted">
               <tr>
-                <th className="px-5 py-3 font-semibold">Tamu</th>
-                <th className="px-5 py-3 font-semibold">Unit / Host</th>
-                <th className="px-5 py-3 font-semibold">Jenis</th>
-                <th className="px-5 py-3 font-semibold">Jadwal (WIB)</th>
-                <th className="px-5 py-3 font-semibold">Kuota</th>
-                <th className="px-5 py-3 font-semibold">Status</th>
-                <th className="px-5 py-3 font-semibold">Aksi</th>
+                <th className="px-6 py-3 font-semibold">Tamu</th>
+                <th className="px-6 py-3 font-semibold">Unit / Host</th>
+                <th className="px-6 py-3 font-semibold">Jenis</th>
+                <th className="px-6 py-3 font-semibold">Masa Berlaku (WIB)</th>
+                <th className="px-6 py-3 font-semibold">Kuota</th>
+                <th className="px-6 py-3 font-semibold">Status</th>
+                <th className="px-6 py-3 font-semibold">Aksi</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-avara-border text-xs">
+            <tbody className="divide-y divide-avara-border/70 text-xs">
               {invitations.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-5 py-8 text-center text-gray-500">
+                  <td colSpan={7} className="px-6 py-10 text-center text-sm text-avara-muted">
                     Belum ada undangan tamu tercatat.
                   </td>
                 </tr>
               ) : (
                 invitations.map((inv) => (
-                  <tr key={inv.id} className="hover:bg-avara-canvas">
-                    <td className="px-5 py-3">
-                      <div className="font-semibold text-gray-900">{inv.visitorName}</div>
-                      <div className="font-mono text-[11px] text-gray-500">{inv.visitorContact}</div>
+                  <tr key={inv.id} className="hover:bg-avara-canvas/70">
+                    <td className="px-6 py-3.5">
+                      <div className="font-bold text-avara-ink">{inv.visitorName}</div>
+                      <div className="font-mono text-[11px] text-avara-muted">{inv.visitorContact}</div>
                     </td>
-                    <td className="px-5 py-3">
-                      <span className="font-mono font-semibold text-avara-navy">Unit {inv.unit.unitCode}</span>
-                      <div className="text-[11px] text-gray-500">{inv.host.fullName}</div>
+                    <td className="px-6 py-3.5">
+                      <span className="font-mono font-bold text-avara-navy">Unit {inv.unit.unitCode}</span>
+                      <div className="text-[11px] text-avara-muted">{inv.host.fullName}</div>
                     </td>
-                    <td className="px-5 py-3">
+                    <td className="px-6 py-3.5">
                       <StatusBadge label={inv.visitorType} tone="neutral" />
                     </td>
-                    <td className="px-5 py-3 font-mono text-[11px] text-gray-600">
+                    <td className="whitespace-nowrap px-6 py-3.5 font-mono text-[11px] text-avara-muted">
                       <div>{formatJakartaDateTime(inv.startsAt)}</div>
                       <div>s/d {formatJakartaDateTime(inv.endsAt)}</div>
                     </td>
-                    <td className="px-5 py-3 font-mono tabular-nums">
+                    <td className="px-6 py-3.5 font-mono font-semibold tabular-nums text-avara-navy">
                       {inv.usedCount}/{inv.maxUses}
                     </td>
-                    <td className="px-5 py-3">
+                    <td className="px-6 py-3.5">
                       <StatusBadge label={inv.status} tone={invTone(inv.status)} />
                     </td>
-                    <td className="px-5 py-3">
+                    <td className="px-6 py-3.5">
                       <div className="flex flex-wrap gap-1.5">
                         {canVerify && inv.status !== 'CANCELLED' && (
                           <>
                             <button
                               type="button"
                               onClick={() => void handlePresence(inv.id, 'check-in')}
-                              className="inline-flex items-center gap-1 rounded border border-avara-border px-2 py-1 hover:bg-avara-subtle"
+                              className="inline-flex items-center gap-1 rounded-lg border border-avara-border bg-white px-2.5 py-1 font-semibold text-avara-navy hover:bg-avara-subtle"
                             >
                               <LogIn className="h-3 w-3" /> In
                             </button>
                             <button
                               type="button"
                               onClick={() => void handlePresence(inv.id, 'check-out')}
-                              className="inline-flex items-center gap-1 rounded border border-avara-border px-2 py-1 hover:bg-avara-subtle"
+                              className="inline-flex items-center gap-1 rounded-lg border border-avara-border bg-white px-2.5 py-1 font-semibold text-avara-navy hover:bg-avara-subtle"
                             >
                               <LogOut className="h-3 w-3" /> Out
                             </button>
@@ -248,7 +282,7 @@ export function VisitorsPanel({ user }: { user: CurrentStaffUser }) {
                           <button
                             type="button"
                             onClick={() => void handleCancel(inv.id)}
-                            className="inline-flex items-center gap-1 rounded border border-[#FECDCA] px-2 py-1 text-[#B42318] hover:bg-[#FEF3F2]"
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#FBCAC5] bg-[#FEF3F2] px-2.5 py-1 font-semibold text-avara-coral hover:bg-red-100"
                           >
                             <ShieldX className="h-3 w-3" /> Batal
                           </button>

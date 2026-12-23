@@ -1,6 +1,6 @@
 export const typography = {
   fontFamily: {
-    sans: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+    sans: '"Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
     mono: '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
   },
   fontSize: {
@@ -10,10 +10,10 @@ export const typography = {
     lg: 18,
     xl: 20,
     '2xl': 24,
-    '3xl': 30,
+    '3xl': 32,
   },
   lineHeight: {
-    tight: 1.25,
+    tight: 1.22,
     normal: 1.5,
     relaxed: 1.65,
   },

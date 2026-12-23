@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { colors, DEVICE_LIFECYCLE_BADGES, INTEGRATION_MODE_BADGES, layout } from '@avara/ui-tokens';
 import type { DeviceLifecycleStatus, IntegrationMode } from '@avara/shared-types';
@@ -36,6 +37,29 @@ interface UnitSceneItem {
   sceneKey: 'WELCOME_HOME' | 'SLEEPING' | 'LEAVING';
   name: string;
   actions: Array<{ id: string; command: string; device: { name: string } }>;
+}
+
+function sceneMeta(sceneKey: UnitSceneItem['sceneKey']): {
+  icon: keyof typeof Ionicons.glyphMap;
+  subtitle: string;
+  dark: boolean;
+} {
+  if (sceneKey === 'WELCOME_HOME') {
+    return { icon: 'sunny', subtitle: 'Lampu & AC nyaman', dark: false };
+  }
+  if (sceneKey === 'SLEEPING') {
+    return { icon: 'moon', subtitle: 'Redup & sejuk malam', dark: true };
+  }
+  return { icon: 'exit-outline', subtitle: 'Hemat energi keluar', dark: false };
+}
+
+function deviceIcon(category: string): keyof typeof Ionicons.glyphMap {
+  const up = category.toUpperCase();
+  if (up.includes('LIGHT')) return 'bulb';
+  if (up.includes('AC') || up.includes('HVAC') || up.includes('THERMO')) return 'snow';
+  if (up.includes('CURTAIN')) return 'browsers-outline';
+  if (up.includes('SMOKE') || up.includes('LEAK') || up.includes('SAFETY')) return 'shield-checkmark';
+  return 'hardware-chip';
 }
 
 export default function DevicesTabScreen() {
@@ -94,11 +118,16 @@ export default function DevicesTabScreen() {
       ),
     onSuccess: (res) => {
       const summary = res.results.map((r) => `${r.deviceCode}: ${r.status}`).join(', ');
-      setFeedback(`Scene "${res.name}" selesai — ${summary}`);
+      setFeedback(`Scene "${res.name}" tereksekusi — ${summary}`);
       void qc.invalidateQueries({ queryKey: ['mobile-unit-devices', primaryUnit?.id] });
     },
     onError: (err: Error) => setFeedback(err.message),
   });
+
+  const devices = devicesQuery.data ?? [];
+  const activeCount = devices.filter(
+    (d) => d.lifecycleStatus === 'ONLINE' && d.latestState?.power === true,
+  ).length;
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -114,91 +143,131 @@ export default function DevicesTabScreen() {
           />
         }
       >
-        <Text style={styles.screenTitle}>
-          Room Control {primaryUnit ? `· Unit ${primaryUnit.unitCode}` : ''}
-        </Text>
+        {/* Header */}
+        <View style={styles.rowBetween}>
+          <View>
+            <Text style={styles.overline}>
+              SMART ROOM CONTROL {primaryUnit ? `· UNIT ${primaryUnit.unitCode}` : ''}
+            </Text>
+            <Text style={styles.screenTitle}>Kendali Perangkat</Text>
+          </View>
+          <View style={styles.activePill}>
+            <Text style={styles.activePillText}>
+              {activeCount}/{devices.length} ON
+            </Text>
+          </View>
+        </View>
 
         {feedback ? (
           <View style={styles.banner}>
+            <Ionicons name="information-circle" size={18} color={colors.semantic.infoText} />
             <Text style={styles.bannerText}>{feedback}</Text>
           </View>
         ) : null}
 
-        {/* Scenes (FR-IOT-005..007) */}
-        <View style={styles.card}>
+        {/* Visual Automation Scenes */}
+        <View style={styles.section}>
           <Text style={styles.sectionTitle}>Automation Scenes</Text>
-          <View style={styles.sceneRow}>
-            {(scenesQuery.data ?? []).map((sc) => (
-              <Pressable
-                key={sc.id}
-                disabled={sceneMut.isPending}
-                onPress={() => sceneMut.mutate(sc.id)}
-                style={styles.sceneBtn}
-              >
-                <Text style={styles.sceneBtnText}>{sc.name}</Text>
-              </Pressable>
-            ))}
-          </View>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.sceneScroll}
+          >
+            {(scenesQuery.data ?? []).map((sc) => {
+              const meta = sceneMeta(sc.sceneKey);
+              return (
+                <Pressable
+                  key={sc.id}
+                  disabled={sceneMut.isPending}
+                  onPress={() => sceneMut.mutate(sc.id)}
+                  style={({ pressed }) => [
+                    styles.sceneCard,
+                    meta.dark ? styles.sceneCardDark : styles.sceneCardLight,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <View style={[styles.sceneIcon, meta.dark && styles.sceneIconDark]}>
+                    <Ionicons
+                      name={meta.icon}
+                      size={20}
+                      color={meta.dark ? colors.brand.gold500 : colors.brand.gold600}
+                    />
+                  </View>
+                  <Text style={[styles.sceneTitle, meta.dark && { color: '#FFFFFF' }]}>
+                    {sc.name}
+                  </Text>
+                  <Text style={[styles.sceneSub, meta.dark && { color: '#CBD5E1' }]}>
+                    {meta.subtitle}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
           <Text style={styles.meta}>
-            Perangkat keselamatan (smoke/water leak detector) dikecualikan secara otomatis dari seluruh scene (FR-IOT-007).
+            Perangkat keselamatan (smoke/water leak detector) dikecualikan otomatis dari seluruh scene.
           </Text>
         </View>
 
-        {/* Unit Devices */}
-        {devicesQuery.isLoading ? (
-          <ActivityIndicator color={colors.brand.navy900} />
-        ) : (
-          (devicesQuery.data ?? []).map((dev) => {
-            const modeBadge = INTEGRATION_MODE_BADGES[dev.integrationMode];
-            const statusBadge = DEVICE_LIFECYCLE_BADGES[dev.lifecycleStatus];
-            const isOnline = dev.lifecycleStatus === 'ONLINE';
-            const powerOn = dev.latestState?.power === true;
-            const tempC = typeof dev.latestState?.tempC === 'number' ? dev.latestState.tempC : 24;
+        {/* Unit Smart Devices */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Perangkat Ruangan</Text>
+          {devicesQuery.isLoading ? (
+            <ActivityIndicator color={colors.brand.navy900} />
+          ) : (
+            devices.map((dev) => {
+              const modeBadge = INTEGRATION_MODE_BADGES[dev.integrationMode];
+              const statusBadge = DEVICE_LIFECYCLE_BADGES[dev.lifecycleStatus];
+              const isOnline = dev.lifecycleStatus === 'ONLINE';
+              const powerOn = dev.latestState?.power === true;
+              const tempC = typeof dev.latestState?.tempC === 'number' ? dev.latestState.tempC : 24;
+              const brightness =
+                typeof dev.latestState?.brightness === 'number'
+                  ? dev.latestState.brightness
+                  : null;
+              const isActive = isOnline && powerOn && !dev.isSafetyCritical;
 
-            return (
-              <View key={dev.id} style={styles.card}>
-                <View style={styles.rowBetween}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.deviceName}>{dev.name}</Text>
-                    <Text style={styles.meta}>{dev.deviceCode}</Text>
-                  </View>
-                  <View style={[styles.badge, { backgroundColor: modeBadge.backgroundColor }]}>
-                    <Text style={[styles.badgeText, { color: modeBadge.textColor }]}>
-                      {modeBadge.label}
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={styles.badgeRow}>
-                  <View style={[styles.badge, { backgroundColor: statusBadge.backgroundColor }]}>
-                    <Text style={[styles.badgeText, { color: statusBadge.textColor }]}>
-                      {statusBadge.label}
-                    </Text>
-                  </View>
-                  {dev.isSafetyCritical ? (
-                    <View
-                      style={[styles.badge, { backgroundColor: colors.semantic.warningBg }]}
-                    >
-                      <Text style={[styles.badgeText, { color: colors.semantic.warningText }]}>
-                        SAFETY PROTECTED
-                      </Text>
+              return (
+                <View
+                  key={dev.id}
+                  style={[
+                    styles.deviceCard,
+                    isActive && styles.deviceCardActive,
+                    !isOnline && styles.deviceCardOffline,
+                  ]}
+                >
+                  <View style={styles.rowBetween}>
+                    <View style={styles.deviceHeadLeft}>
+                      <View
+                        style={[
+                          styles.deviceIconBox,
+                          isActive
+                            ? styles.deviceIconActive
+                            : dev.isSafetyCritical
+                              ? styles.deviceIconSafety
+                              : null,
+                        ]}
+                      >
+                        <Ionicons
+                          name={deviceIcon(dev.category)}
+                          size={20}
+                          color={
+                            dev.isSafetyCritical
+                              ? colors.semantic.warningText
+                              : isActive
+                                ? colors.brand.gold200
+                                : colors.brand.navy900
+                          }
+                        />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.deviceName}>{dev.name}</Text>
+                        <Text style={styles.meta}>
+                          {dev.deviceCode} · {dev.category}
+                        </Text>
+                      </View>
                     </View>
-                  ) : null}
-                </View>
 
-                <Text style={styles.stateText}>State: {JSON.stringify(dev.latestState)}</Text>
-
-                {dev.isSafetyCritical ? (
-                  <Text style={styles.meta}>
-                    Mode baca saja — perangkat keselamatan tidak dapat dimatikan penghuni.
-                  </Text>
-                ) : !isOnline ? (
-                  <Text style={styles.offlineNote}>
-                    Perangkat sedang {dev.lifecycleStatus}. Kontrol dinonaktifkan untuk mencegah status palsu.
-                  </Text>
-                ) : (
-                  <View style={styles.controlsRow}>
-                    {dev.capabilities.includes('SET_POWER') ? (
+                    {!dev.isSafetyCritical && isOnline && dev.capabilities.includes('SET_POWER') ? (
                       <Pressable
                         disabled={commandMut.isPending}
                         onPress={() =>
@@ -208,41 +277,133 @@ export default function DevicesTabScreen() {
                             payload: { value: !powerOn },
                           })
                         }
-                        style={[styles.ctrlBtn, powerOn ? styles.ctrlActive : styles.ctrlIdle]}
+                        style={[styles.powerPill, powerOn ? styles.powerPillOn : styles.powerPillOff]}
                       >
+                        <Ionicons
+                          name="power"
+                          size={15}
+                          color={powerOn ? '#FFFFFF' : colors.brand.navy900}
+                        />
                         <Text
                           style={[
-                            styles.ctrlBtnText,
+                            styles.powerPillText,
                             { color: powerOn ? '#FFFFFF' : colors.brand.navy900 },
                           ]}
                         >
-                          {powerOn ? 'ON → Matikan' : 'OFF → Nyalakan'}
-                        </Text>
-                      </Pressable>
-                    ) : null}
-                    {dev.capabilities.includes('SET_TEMPERATURE') ? (
-                      <Pressable
-                        disabled={commandMut.isPending}
-                        onPress={() =>
-                          commandMut.mutate({
-                            deviceId: dev.id,
-                            command: 'SET_TEMPERATURE',
-                            payload: { tempC: tempC <= 20 ? 24 : tempC - 1 },
-                          })
-                        }
-                        style={[styles.ctrlBtn, styles.ctrlIdle]}
-                      >
-                        <Text style={[styles.ctrlBtnText, { color: colors.brand.navy900 }]}>
-                          Suhu: {tempC}°C
+                          {powerOn ? 'ON' : 'OFF'}
                         </Text>
                       </Pressable>
                     ) : null}
                   </View>
-                )}
-              </View>
-            );
-          })
-        )}
+
+                  {/* Status Pills */}
+                  <View style={styles.badgeRow}>
+                    <View style={[styles.badge, { backgroundColor: statusBadge.backgroundColor }]}>
+                      <Text style={[styles.badgeText, { color: statusBadge.textColor }]}>
+                        {statusBadge.label}
+                      </Text>
+                    </View>
+                    <View style={[styles.badge, { backgroundColor: modeBadge.backgroundColor }]}>
+                      <Text style={[styles.badgeText, { color: modeBadge.textColor }]}>
+                        {modeBadge.label}
+                      </Text>
+                    </View>
+                    {dev.isSafetyCritical ? (
+                      <View style={[styles.badge, { backgroundColor: colors.semantic.warningBg }]}>
+                        <Text style={[styles.badgeText, { color: colors.semantic.warningText }]}>
+                          SAFETY PROTECTED
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+
+                  {/* Contextual Controls */}
+                  {dev.isSafetyCritical ? (
+                    <Text style={styles.safetyNote}>
+                      Mode pemantauan (read-only) — perangkat keselamatan tidak dapat dimatikan.
+                    </Text>
+                  ) : !isOnline ? (
+                    <Text style={styles.offlineNote}>
+                      Perangkat sedang {dev.lifecycleStatus}. Kontrol dinonaktifkan agar status tetap akurat.
+                    </Text>
+                  ) : (
+                    <View style={styles.controlsWrap}>
+                      {dev.capabilities.includes('SET_TEMPERATURE') ? (
+                        <View style={styles.stepperRow}>
+                          <Text style={styles.stepperLabel}>Suhu Target AC</Text>
+                          <View style={styles.stepperBox}>
+                            <Pressable
+                              disabled={commandMut.isPending || tempC <= 16}
+                              onPress={() =>
+                                commandMut.mutate({
+                                  deviceId: dev.id,
+                                  command: 'SET_TEMPERATURE',
+                                  payload: { tempC: Math.max(16, tempC - 1) },
+                                })
+                              }
+                              style={styles.stepBtn}
+                            >
+                              <Ionicons name="remove" size={18} color={colors.brand.navy900} />
+                            </Pressable>
+                            <Text style={styles.stepperValue}>{tempC}°C</Text>
+                            <Pressable
+                              disabled={commandMut.isPending || tempC >= 30}
+                              onPress={() =>
+                                commandMut.mutate({
+                                  deviceId: dev.id,
+                                  command: 'SET_TEMPERATURE',
+                                  payload: { tempC: Math.min(30, tempC + 1) },
+                                })
+                              }
+                              style={styles.stepBtn}
+                            >
+                              <Ionicons name="add" size={18} color={colors.brand.navy900} />
+                            </Pressable>
+                          </View>
+                        </View>
+                      ) : null}
+
+                      {dev.capabilities.includes('SET_BRIGHTNESS') && brightness !== null ? (
+                        <View style={styles.stepperRow}>
+                          <Text style={styles.stepperLabel}>Intensitas Cahaya</Text>
+                          <View style={styles.stepperBox}>
+                            <Pressable
+                              disabled={commandMut.isPending || brightness <= 10}
+                              onPress={() =>
+                                commandMut.mutate({
+                                  deviceId: dev.id,
+                                  command: 'SET_BRIGHTNESS',
+                                  payload: { brightness: Math.max(10, brightness - 15) },
+                                })
+                              }
+                              style={styles.stepBtn}
+                            >
+                              <Ionicons name="remove" size={18} color={colors.brand.navy900} />
+                            </Pressable>
+                            <Text style={styles.stepperValue}>{brightness}%</Text>
+                            <Pressable
+                              disabled={commandMut.isPending || brightness >= 100}
+                              onPress={() =>
+                                commandMut.mutate({
+                                  deviceId: dev.id,
+                                  command: 'SET_BRIGHTNESS',
+                                  payload: { brightness: Math.min(100, brightness + 15) },
+                                })
+                              }
+                              style={styles.stepBtn}
+                            >
+                              <Ionicons name="add" size={18} color={colors.brand.navy900} />
+                            </Pressable>
+                          </View>
+                        </View>
+                      ) : null}
+                    </View>
+                  )}
+                </View>
+              );
+            })
+          )}
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -250,53 +411,143 @@ export default function DevicesTabScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.neutral.canvas },
-  container: { padding: layout.spacing.lg, gap: layout.spacing.md },
-  screenTitle: { color: colors.brand.navy900, fontSize: 22, fontWeight: '700' },
+  container: { padding: layout.spacing.lg, gap: 16, paddingBottom: 32 },
+  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  overline: {
+    color: colors.brand.gold600,
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 1.3,
+  },
+  screenTitle: { color: colors.brand.navy900, fontSize: 22, fontWeight: '800', marginTop: 2 },
+  activePill: {
+    backgroundColor: colors.brand.gold100,
+    borderColor: colors.brand.gold200,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
+  activePillText: { color: colors.brand.navy900, fontSize: 12, fontWeight: '800' },
   banner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     backgroundColor: colors.semantic.infoBg,
     borderColor: colors.semantic.infoBorder,
     borderWidth: 1,
     borderRadius: layout.radius.md,
-    padding: layout.spacing.md,
+    padding: 12,
   },
-  bannerText: { color: colors.semantic.infoText, fontSize: 13, fontWeight: '500' },
-  card: {
+  bannerText: { flex: 1, color: colors.semantic.infoText, fontSize: 12, fontWeight: '600' },
+  section: { gap: 10 },
+  sectionTitle: { color: colors.brand.navy900, fontSize: 15, fontWeight: '800' },
+  sceneScroll: { gap: 10, paddingVertical: 2 },
+  sceneCard: {
+    width: 148,
+    borderRadius: layout.radius.lg,
+    padding: 14,
+    gap: 6,
+    borderWidth: 1,
+  },
+  sceneCardLight: {
+    backgroundColor: colors.neutral.surface,
+    borderColor: colors.neutral.border,
+  },
+  sceneCardDark: {
+    backgroundColor: colors.brand.navy900,
+    borderColor: colors.brand.navy800,
+  },
+  sceneIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 11,
+    backgroundColor: colors.brand.gold100,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  sceneIconDark: { backgroundColor: 'rgba(255,255,255,0.12)' },
+  sceneTitle: { color: colors.brand.navy900, fontSize: 14, fontWeight: '800' },
+  sceneSub: { color: colors.neutral.textMuted, fontSize: 11 },
+  pressed: { opacity: 0.85 },
+  deviceCard: {
     backgroundColor: colors.neutral.surface,
     borderColor: colors.neutral.border,
     borderWidth: 1,
     borderRadius: layout.radius.lg,
-    padding: layout.spacing.lg,
-    gap: 8,
+    padding: 16,
+    gap: 10,
   },
-  sectionTitle: { color: colors.brand.navy900, fontSize: 15, fontWeight: '700' },
-  sceneRow: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
-  sceneBtn: {
-    minHeight: 44,
-    paddingHorizontal: 14,
-    borderRadius: 10,
-    backgroundColor: colors.brand.navy900,
+  deviceCardActive: {
+    borderColor: colors.brand.gold200,
+    backgroundColor: '#FFFDF8',
+  },
+  deviceCardOffline: { opacity: 0.78 },
+  deviceHeadLeft: { flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 },
+  deviceIconBox: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: colors.neutral.surfaceSubtle,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sceneBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '600' },
-  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 },
+  deviceIconActive: { backgroundColor: colors.brand.navy900 },
+  deviceIconSafety: { backgroundColor: colors.semantic.warningBg },
   deviceName: { color: colors.brand.navy900, fontSize: 15, fontWeight: '700' },
   meta: { color: colors.neutral.textSecondary, fontSize: 12, lineHeight: 17 },
+  powerPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    minHeight: 38,
+    paddingHorizontal: 13,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  powerPillOn: { backgroundColor: colors.brand.navy900, borderColor: colors.brand.navy900 },
+  powerPillOff: { backgroundColor: colors.neutral.canvas, borderColor: colors.neutral.borderStrong },
+  powerPillText: { fontSize: 12, fontWeight: '800' },
   badgeRow: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
   badge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999 },
   badgeText: { fontSize: 10, fontWeight: '700' },
-  stateText: { fontSize: 12, fontFamily: 'monospace', color: colors.neutral.textPrimary },
-  offlineNote: { fontSize: 12, color: colors.semantic.warningText, fontWeight: '500' },
-  controlsRow: { flexDirection: 'row', gap: 8, marginTop: 4 },
-  ctrlBtn: {
-    flex: 1,
-    minHeight: layout.touchTargetMinPx,
-    borderRadius: layout.radius.md,
+  safetyNote: { fontSize: 12, color: colors.semantic.warningText, fontWeight: '500' },
+  offlineNote: { fontSize: 12, color: colors.neutral.textMuted, fontWeight: '500' },
+  controlsWrap: {
+    borderTopWidth: 1,
+    borderTopColor: colors.neutral.border,
+    paddingTop: 10,
+    gap: 8,
+  },
+  stepperRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  stepperLabel: { fontSize: 13, fontWeight: '600', color: colors.brand.navy900 },
+  stepperBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.neutral.canvas,
+    borderColor: colors.neutral.borderStrong,
+    borderWidth: 1,
+    borderRadius: 10,
+    overflow: 'hidden',
+  },
+  stepBtn: {
+    width: 40,
+    height: 38,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
   },
-  ctrlActive: { backgroundColor: colors.brand.navy900, borderColor: colors.brand.navy900 },
-  ctrlIdle: { backgroundColor: colors.neutral.canvas, borderColor: colors.neutral.borderStrong },
-  ctrlBtnText: { fontSize: 13, fontWeight: '600' },
+  stepperValue: {
+    minWidth: 50,
+    textAlign: 'center',
+    fontSize: 14,
+    fontWeight: '800',
+    color: colors.brand.navy900,
+    fontFamily: 'monospace',
+  },
 });

@@ -1,30 +1,32 @@
 import type { Metadata } from 'next';
-import { Inter, JetBrains_Mono } from 'next/font/google';
+import { JetBrains_Mono, Plus_Jakarta_Sans } from 'next/font/google';
 import type { ReactNode } from 'react';
 import { Providers } from '@/components/providers';
 import './globals.css';
 
-const inter = Inter({
+const jakarta = Plus_Jakarta_Sans({
   subsets: ['latin'],
-  variable: '--font-inter',
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-jakarta',
   display: 'swap',
 });
 
 const jetbrains = JetBrains_Mono({
   subsets: ['latin'],
+  weight: ['400', '500', '600', '700'],
   variable: '--font-jetbrains',
   display: 'swap',
 });
 
 export const metadata: Metadata = {
   title: 'AVARA Management — Smart Building Operations',
-  description: 'Operational dashboard for AVARA Residence building management.',
+  description: 'Premium enterprise building operations and resident governance platform for AVARA Residence.',
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="id" className={`${inter.variable} ${jetbrains.variable}`}>
-      <body className="min-h-screen bg-avara-canvas font-sans text-gray-900 antialiased">
+    <html lang="id" className={`${jakarta.variable} ${jetbrains.variable}`}>
+      <body className="min-h-screen bg-avara-canvas font-sans text-avara-ink antialiased selection:bg-avara-gold-bg selection:text-avara-navy">
         <Providers>{children}</Providers>
       </body>
     </html>
