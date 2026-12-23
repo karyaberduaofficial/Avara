@@ -1,0 +1,56 @@
+# ==============================================================================
+# STRICT CONFIDENTIALITY & SECURITY IGNORE RULES — AVARA
+# ==============================================================================
+
+# 1. Block ALL Markdown documentation except root README.md
+*.md
+**/*.md
+!README.md
+
+# 2. Block internal docs, system workflows, architecture, and local infra/activation
+_internal/
+docs/
+infra/
+.agent/
+docker-compose*.yml
+docker-compose*.yaml
+Dockerfile*
+
+# 3. Block ALL environment variables, credentials, API keys, tokens, and certificates
+.env
+.env.*
+*.env
+*.pem
+*.key
+*.crt
+*.cer
+*.p12
+*.pfx
+*.jks
+*.keystore
+*secret*
+*credential*
+*passwd*
+*password*
+
+# 4. Standard Dependencies, Build Artifacts & OS Files
+node_modules/
+.pnpm-store/
+.turbo/
+dist/
+build/
+coverage/
+.next/
+out/
+.expo/
+android/app/build/
+ios/build/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
