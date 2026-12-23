@@ -1,8 +1,8 @@
 import { HttpStatus } from '@nestjs/common';
-import type { ZodSchema } from 'zod';
+import type { ZodType, ZodTypeDef } from 'zod';
 import { AvaraException } from '../exceptions/avara.exception';
 
-export function parseOrThrow<T>(schema: ZodSchema<T>, input: unknown): T {
+export function parseOrThrow<T>(schema: ZodType<T, ZodTypeDef, unknown>, input: unknown): T {
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
     throw new AvaraException(

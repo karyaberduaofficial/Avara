@@ -8,10 +8,22 @@ import { PrismaModule } from './common/prisma/prisma.module';
 import { RedisModule } from './common/redis/redis.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { LeasesModule } from './modules/leases/leases.module';
+import { ResidentsModule } from './modules/residents/residents.module';
 import { SystemModule } from './modules/system/system.module';
+import { UnitsModule } from './modules/units/units.module';
 
 @Module({
-  imports: [PrismaModule, RedisModule, AuditModule, AuthModule, SystemModule],
+  imports: [
+    PrismaModule,
+    RedisModule,
+    AuditModule,
+    AuthModule,
+    SystemModule,
+    ResidentsModule,
+    UnitsModule,
+    LeasesModule,
+  ],
   providers: [
     { provide: APP_INTERCEPTOR, useClass: EnvelopeInterceptor },
     { provide: APP_FILTER, useClass: GlobalExceptionFilter },

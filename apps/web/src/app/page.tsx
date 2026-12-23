@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { AppShell, type CurrentStaffUser } from '@/components/app-shell';
 import { StatusBadge, type BadgeTone } from '@/components/status-badge';
+import { UnitsResidentsPanel } from '@/components/units-residents-panel';
 import { ApiClientError, apiRequest, formatJakartaDateTime } from '@/lib/api';
 
 interface AuditItem {
@@ -186,7 +187,10 @@ export default function DashboardPage() {
       )}
 
       {/* State 5: Populated Operational View */}
-      {overviewQuery.data && (
+      {activeSection === 'units' ? (
+        <UnitsResidentsPanel user={user} />
+      ) : (
+        overviewQuery.data && (
         <div className="space-y-6">
           {activeSection === 'overview' && (
             <>
@@ -353,6 +357,7 @@ export default function DashboardPage() {
             </div>
           </section>
         </div>
+        )
       )}
 
       {/* Detail Drawer (Mode A: keeps tables spacious) */}

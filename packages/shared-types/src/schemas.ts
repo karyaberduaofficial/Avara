@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import {
+  OCCUPANCY_MODES,
   PRIVACY_ZONES,
   TICKET_PRIORITIES,
+  UNIT_STATUSES,
   VISITOR_TYPES,
 } from './enums.js';
 
@@ -77,6 +79,84 @@ export const createVisitorInvitationSchema = z
     path: ['endsAtUtc'],
   });
 
+export const updateProfileSchema = z.object({
+  fullName: z.string().trim().min(2, 'Nama minimal 2 karakter').max(120).optional(),
+  phone: z.string().trim().min(8, 'Nomor telepon minimal 8 digit').max(24).optional(),
+  notificationPrefs: z
+    .object({
+      lockScreenHideSensitive: z.boolean().optional(),
+      announcements: z.boolean().optional(),
+      packages: z.boolean().optional(),
+      maintenance: z.boolean().optional(),
+    })
+    .optional(),
+});
+
+export const createUnitSchema = z.object({
+  floorId: z.string().uuid('floorId harus UUID valid'),
+  unitCode: z
+    .string()
+    .trim()
+    .min(2, 'Kode unit minimal 2 karakter')
+    .max(16)
+    .regex(/^[A-Z0-9-]+$/, 'Kode unit hanya boleh huruf kapital, angka, dan tanda hubung'),
+  bedroomCount: z.number().int().min(0).max(10).default(2),
+  areaSqm: z.number().positive().max(2000).default(68.5),
+  occupancyMode: z.enum(OCCUPANCY_MODES).default('VACANT'),
+});
+
+export const updateUnitSchema = z.object({
+  status: z.enum(UNIT_STATUSES).optional(),
+  occupancyMode: z.enum(OCCUPANCY_MODES).optional(),
+  bedroomCount: z.number().int().min(0).max(10).optional(),
+  areaSqm: z.number().positive().max(2000).optional(),
+});
+
+export const createLeaseSchema = z
+  .object({
+    unitId: z.string().uuid('unitId harus UUID valid'),
+    tenantUserId: z.string().uuid('tenantUserId harus UUID valid'),
+    startsAtUtc: z.string().datetime(),
+    endsAtUtc: z.string().datetime(),
+    notes: z.string().trim().max(500).optional(),
+  })
+  .refine((d) => new Date(d.endsAtUtc).getTime() > new Date(d.startsAtUtc).getTime(), {
+    message: 'Tanggal berakhir lease harus lebih lambat dari tanggal mulai.',
+    path: ['endsAtUtc'],
+  });
+
+export const terminateLeaseSchema = z.object({
+  reason: z.string().trim().min(5, 'Alasan terminasi minimal 5 karakter').max(500),
+});
+
+export const FAMILY_GRANT_SCOPES = [
+  'ACCESS_DOOR',
+  'ROOM_CONTROL',
+  'PACKAGES',
+  'FACILITIES',
+  'MAINTENANCE',
+] as const;
+
+export const inviteFamilyMemberSchema = z
+  .object({
+    email: z.string().trim().email('Format email tidak valid').max(255),
+    fullName: z.string().trim().min(2).max(120).optional(),
+    phone: z.string().trim().min(8).max(24).optional(),
+    scopes: z.array(z.enum(FAMILY_GRANT_SCOPES)).min(1, 'Pilih minimal 1 scope izin'),
+    startsAtUtc: z.string().datetime().optional(),
+    endsAtUtc: z.string().datetime().optional(),
+  })
+  .refine(
+    (d) =>
+      !d.startsAtUtc ||
+      !d.endsAtUtc ||
+      new Date(d.endsAtUtc).getTime() > new Date(d.startsAtUtc).getTime(),
+    {
+      message: 'Waktu berakhir akses keluarga harus setelah waktu mulai.',
+      path: ['endsAtUtc'],
+    },
+  );
+
 export type LoginInput = z.infer<typeof loginSchema>;
 export type IssueQrInput = z.infer<typeof issueQrSchema>;
 export type ValidateQrInput = z.infer<typeof validateQrSchema>;
@@ -85,3 +165,9 @@ export type EmergencyAccessInput = z.infer<typeof emergencyAccessSchema>;
 export type CreateCameraInput = z.infer<typeof createCameraSchema>;
 export type CreateMaintenanceTicketInput = z.infer<typeof createMaintenanceTicketSchema>;
 export type CreateVisitorInvitationInput = z.infer<typeof createVisitorInvitationSchema>;
+export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
+export type CreateUnitInput = z.infer<typeof createUnitSchema>;
+export type UpdateUnitInput = z.infer<typeof updateUnitSchema>;
+export type CreateLeaseInput = z.infer<typeof createLeaseSchema>;
+export type TerminateLeaseInput = z.infer<typeof terminateLeaseSchema>;
+export type InviteFamilyMemberInput = z.infer<typeof inviteFamilyMemberSchema>;

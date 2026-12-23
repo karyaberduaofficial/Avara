@@ -39,7 +39,7 @@ interface NavItemDef {
 
 const NAV_ITEMS: NavItemDef[] = [
   { id: 'overview', label: 'Overview', requiredPerm: 'units:read:scoped', implemented: true, icon: LayoutDashboard },
-  { id: 'units', label: 'Residents & Units', requiredPerm: 'units:read:scoped', implemented: false, phaseHint: 'Fase 2', icon: Building2 },
+  { id: 'units', label: 'Residents & Units', requiredPerm: 'units:read:scoped', implemented: true, icon: Building2 },
   { id: 'access', label: 'Access Control', requiredPerm: 'access:events:read:scoped', implemented: false, phaseHint: 'Fase 3', icon: KeyRound },
   { id: 'devices', label: 'IoT Devices', requiredPerm: 'devices:read:scoped', implemented: false, phaseHint: 'Fase 4', icon: Cpu },
   { id: 'maintenance', label: 'Maintenance', requiredPerm: 'maintenance:read:scoped', implemented: false, phaseHint: 'Fase 5', icon: ClipboardList },
@@ -178,7 +178,11 @@ export function AppShell({
         <header className="flex items-center justify-between border-b border-avara-border bg-white px-6 py-3.5">
           <div>
             <h1 className="text-base font-semibold text-avara-navy">
-              {activeSection === 'audit' ? 'Append-Only Audit Logs' : 'Operations Overview'}
+              {activeSection === 'audit'
+                ? 'Append-Only Audit Logs'
+                : activeSection === 'units'
+                  ? 'Residents, Units & Leases'
+                  : 'Operations Overview'}
             </h1>
             <p className="text-xs text-gray-500">
               Zona waktu properti: Asia/Jakarta (WIB) · Backend RBAC Enforcement Aktif
