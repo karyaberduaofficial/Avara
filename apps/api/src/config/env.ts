@@ -13,7 +13,7 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).optional(),
   API_PORT: z.coerce.number().int().min(1024).max(65535).default(4710),
   DATABASE_URL: z.string().min(10),
-  REDIS_URL: z.string().min(8),
+  REDIS_URL: z.string().min(6).default('memory'),
   JWT_ACCESS_SECRET: z.string().min(32),
   JWT_ACCESS_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
   JWT_REFRESH_TTL_DAYS: z.coerce.number().int().min(1).max(30).default(7),

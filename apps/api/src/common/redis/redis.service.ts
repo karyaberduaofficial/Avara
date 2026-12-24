@@ -1,4 +1,4 @@
-import { Injectable, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import Redis from 'ioredis';
 import { getEnv } from '../../config/env';
 
@@ -10,10 +10,17 @@ export interface RateLimitResult {
 
 @Injectable()
 export class RedisService implements OnModuleDestroy {
-  private readonly client: Redis;
+  private readonly logger = new Logger(RedisService.name);
+  private readonly client: Redis | null;
+  private readonly memoryBuckets = new Map<string, { count: number; expiresAtMs: number }>();
 
   constructor() {
     const env = getEnv();
+    if (!env.REDIS_URL || env.REDIS_URL === 'memory') {
+      this.client = null;
+      this.logger.warn('RedisService running in in-memory rate-limit mode (REDIS_URL=memory).');
+      return;
+    }
     this.client = new Redis(env.REDIS_URL, {
       family: 0,
       maxRetriesPerRequest: 2,
@@ -22,6 +29,7 @@ export class RedisService implements OnModuleDestroy {
   }
 
   async ping(): Promise<string> {
+    if (!this.client) return 'PONG';
     return this.client.ping();
   }
 
@@ -31,6 +39,24 @@ export class RedisService implements OnModuleDestroy {
     windowSeconds: number,
   ): Promise<RateLimitResult> {
     const namespacedKey = `avara:rl:${key}`;
+    if (!this.client) {
+      const now = Date.now();
+      const existing = this.memoryBuckets.get(namespacedKey);
+      let entry = existing;
+      if (!entry || entry.expiresAtMs <= now) {
+        entry = { count: 0, expiresAtMs: now + windowSeconds * 1000 };
+      }
+      entry.count += 1;
+      this.memoryBuckets.set(namespacedKey, entry);
+      const ttl = Math.max(1, Math.ceil((entry.expiresAtMs - now) / 1000));
+      const allowed = entry.count <= maxAttempts;
+      return {
+        allowed,
+        remaining: Math.max(0, maxAttempts - entry.count),
+        retryAfterSeconds: allowed ? 0 : ttl,
+      };
+    }
+
     const current = await this.client.incr(namespacedKey);
     if (current === 1) {
       await this.client.expire(namespacedKey, windowSeconds);
@@ -45,10 +71,17 @@ export class RedisService implements OnModuleDestroy {
   }
 
   async resetRateLimit(key: string): Promise<void> {
-    await this.client.del(`avara:rl:${key}`);
+    const namespacedKey = `avara:rl:${key}`;
+    if (!this.client) {
+      this.memoryBuckets.delete(namespacedKey);
+      return;
+    }
+    await this.client.del(namespacedKey);
   }
 
   async onModuleDestroy(): Promise<void> {
-    await this.client.quit();
+    if (this.client) {
+      await this.client.quit();
+    }
   }
 }
