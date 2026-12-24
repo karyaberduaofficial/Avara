@@ -200,6 +200,142 @@ export class AuthService {
     };
   }
 
+  /**
+   * Env-gated Demo Mode Quick Login (DEMO_MODE_ENABLED=true only).
+   * Issues a genuine scoped session & RBAC token for a seeded demo role without exposing passwords to clients.
+   */
+  async demoLogin(
+    roleCode:
+      | 'SUPER_ADMIN'
+      | 'BUILDING_MANAGER'
+      | 'RECEPTIONIST'
+      | 'SECURITY'
+      | 'TECHNICIAN'
+      | 'UNIT_OWNER'
+      | 'TENANT'
+      | 'FAMILY_MEMBER',
+    ctx: RequestContextMeta,
+  ) {
+    const env = getEnv();
+    if (env.DEMO_MODE_ENABLED !== 'true') {
+      throw new AvaraException(
+        'ACCESS_DENIED',
+        'Mode demo tidak diaktifkan pada lingkungan ini.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
+    const demoEmailMap: Record<typeof roleCode, string> = {
+      SUPER_ADMIN: 'superadmin@avara-demo.id',
+      BUILDING_MANAGER: 'manager@avara-demo.id',
+      RECEPTIONIST: 'reception@avara-demo.id',
+      SECURITY: 'security@avara-demo.id',
+      TECHNICIAN: 'technician@avara-demo.id',
+      UNIT_OWNER: 'owner.12a@avara-demo.id',
+      TENANT: 'tenant.12a@avara-demo.id',
+      FAMILY_MEMBER: 'family.12a@avara-demo.id',
+    };
+
+    const email = demoEmailMap[roleCode];
+    const ip = ctx.ipAddress ?? 'unknown';
+
+    const user = await this.prisma.user.findUnique({
+      where: { email },
+      include: {
+        userRoles: {
+          include: {
+            role: {
+              include: {
+                rolePermissions: { include: { permission: true } },
+              },
+            },
+          },
+        },
+        unitRelationships: {
+          where: { status: 'ACTIVE' },
+          include: { unit: { select: { id: true, unitCode: true, occupancyMode: true } } },
+        },
+      },
+    });
+
+    if (!user || user.deletedAt || user.accountStatus !== 'ACTIVE') {
+      throw new AvaraException(
+        'NOT_FOUND',
+        `Akun demo untuk role ${roleCode} belum tersedia atau nonaktif.`,
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    const refreshToken = generateOpaqueToken(48);
+    const refreshTokenHash = sha256Hex(refreshToken);
+    const expiresAt = new Date(Date.now() + env.JWT_REFRESH_TTL_DAYS * 86_400_000);
+
+    const [session] = await this.prisma.$transaction([
+      this.prisma.session.create({
+        data: {
+          userId: user.id,
+          refreshTokenHash,
+          ipAddress: ip,
+          userAgent: ctx.userAgent ?? null,
+          expiresAt,
+        },
+      }),
+      this.prisma.user.update({
+        where: { id: user.id },
+        data: { lastLoginAt: new Date() },
+      }),
+    ]);
+
+    const payload: AccessTokenPayload = {
+      sub: user.id,
+      sid: session.id,
+      email: user.email,
+    };
+
+    const accessToken = await this.jwtService.signAsync(payload, {
+      expiresIn: env.JWT_ACCESS_TTL_SECONDS,
+    });
+
+    const roles = user.userRoles.map((ur) => ur.role.code);
+    const permissions = [
+      ...new Set(
+        user.userRoles.flatMap((ur) =>
+          ur.role.rolePermissions.map((rp) => rp.permission.key),
+        ),
+      ),
+    ];
+
+    await this.audit.record({
+      actorId: user.id,
+      action: 'AUTH_DEMO_LOGIN_SUCCESS',
+      resourceType: 'SESSION',
+      resourceId: session.id,
+      result: AuditResult.SUCCESS,
+      ipAddress: ip,
+      requestId: ctx.requestId,
+      metadata: { roles, mode: 'DEMO_QUICK_LOGIN' },
+    });
+
+    return {
+      accessToken,
+      refreshToken,
+      expiresInSeconds: env.JWT_ACCESS_TTL_SECONDS,
+      user: {
+        id: user.id,
+        email: user.email,
+        fullName: user.fullName,
+        roles,
+        permissions,
+        units: user.unitRelationships.map((r) => ({
+          unitId: r.unit.id,
+          unitCode: r.unit.unitCode,
+          relationshipType: r.relationshipType,
+          occupancyMode: r.unit.occupancyMode,
+        })),
+      },
+    };
+  }
+
   async refresh(refreshTokenRaw: string, ctx: RequestContextMeta) {
     const ip = ctx.ipAddress ?? 'unknown';
     const rl = await this.redis.checkRateLimit(`auth:refresh:${ip}`, 20, 60);

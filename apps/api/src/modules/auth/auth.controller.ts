@@ -26,6 +26,19 @@ const mfaCodeSchema = z.object({
   code: z.string().regex(/^\d{6}$/, 'Kode MFA wajib 6 digit angka'),
 });
 
+const demoLoginSchema = z.object({
+  role: z.enum([
+    'SUPER_ADMIN',
+    'BUILDING_MANAGER',
+    'RECEPTIONIST',
+    'SECURITY',
+    'TECHNICIAN',
+    'UNIT_OWNER',
+    'TENANT',
+    'FAMILY_MEMBER',
+  ]),
+});
+
 @ApiTags('Authentication')
 @Controller('auth')
 export class AuthController {
@@ -41,6 +54,25 @@ export class AuthController {
   ) {
     const parsed = parseOrThrow(loginSchema, body);
     const result = await this.authService.login(parsed.email, parsed.password, {
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+      requestId: req.avaraRequestId,
+    });
+
+    this.setAuthCookies(reply, result.accessToken, result.refreshToken);
+    return result;
+  }
+
+  @Public()
+  @Post('demo-login')
+  @HttpCode(HttpStatus.OK)
+  async demoLogin(
+    @Body() body: unknown,
+    @Req() req: FastifyRequest & { avaraRequestId?: string },
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    const parsed = parseOrThrow(demoLoginSchema, body);
+    const result = await this.authService.demoLogin(parsed.role, {
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
       requestId: req.avaraRequestId,

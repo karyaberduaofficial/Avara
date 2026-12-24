@@ -30,6 +30,7 @@ const envSchema = z.object({
   SIGNED_URL_TTL_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
   BILLING_WEBHOOK_HMAC_SECRET: z.string().min(16),
   CORS_ALLOWED_ORIGINS: z.string().default(''),
+  DEMO_MODE_ENABLED: z.enum(['true', 'false']).default('false'),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;

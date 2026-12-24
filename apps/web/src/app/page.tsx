@@ -1,7 +1,7 @@
 'use client';
 
 import type { OccupancyMode } from '@avara/shared-types';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowUpRight,
   Building2,
@@ -17,7 +17,7 @@ import {
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { AccessControlPanel } from '@/components/access-control-panel';
-import { AppShell, type CurrentStaffUser } from '@/components/app-shell';
+import { AppShell, type CurrentStaffUser, type DemoRoleItem } from '@/components/app-shell';
 import { AvaraDialog } from '@/components/avara-dialog';
 import { BillingPanel } from '@/components/billing-panel';
 import { CctvPanel } from '@/components/cctv-panel';
@@ -29,6 +29,7 @@ import { PackagesPanel } from '@/components/packages-panel';
 import { RolesSecurityPanel } from '@/components/roles-security-panel';
 import { SmartImage } from '@/components/smart-image';
 import { StatusBadge, type BadgeTone } from '@/components/status-badge';
+import { useToast } from '@/components/toast-provider';
 import { UnitsResidentsPanel } from '@/components/units-residents-panel';
 import { VisitorsPanel } from '@/components/visitors-panel';
 import { ApiClientError, apiRequest, formatJakartaDateTime } from '@/lib/api';
@@ -91,10 +92,20 @@ function auditTone(result: AuditItem['result']): BadgeTone {
 
 export default function DashboardPage() {
   const router = useRouter();
+  const qc = useQueryClient();
+  const { notify } = useToast();
   const [activeSection, setActiveSection] = useState('overview');
   const [selectedAudit, setSelectedAudit] = useState<AuditItem | null>(null);
   const [auditSearch, setAuditSearch] = useState('');
   const [loggingOut, setLoggingOut] = useState(false);
+  const [switchingRole, setSwitchingRole] = useState(false);
+
+  const appConfigQuery = useQuery({
+    queryKey: ['public-app-config'],
+    queryFn: () =>
+      apiRequest<{ demoModeEnabled?: boolean; demoAccounts?: DemoRoleItem[] }>('/app-config'),
+    retry: false,
+  });
 
   const meQuery = useQuery({
     queryKey: ['auth-me'],
@@ -152,6 +163,26 @@ export default function DashboardPage() {
       await apiRequest('/auth/logout', { method: 'POST', body: '{}' });
     } finally {
       router.replace('/login');
+    }
+  }
+
+  async function handleSwitchDemoRole(role: string) {
+    setSwitchingRole(true);
+    try {
+      const res = await apiRequest<{ user: { fullName: string; roles: string[] } }>(
+        '/auth/demo-login',
+        {
+          method: 'POST',
+          body: JSON.stringify({ role }),
+        },
+      );
+      await qc.invalidateQueries();
+      setActiveSection(role === 'TECHNICIAN' ? 'maintenance' : role === 'SECURITY' ? 'access' : 'overview');
+      notify(`Mode Demo aktif sebagai ${res.user.fullName} (${res.user.roles.join(', ')}).`, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal berpindah role demo.', 'danger');
+    } finally {
+      setSwitchingRole(false);
     }
   }
 
@@ -230,6 +261,9 @@ export default function DashboardPage() {
       onSelectSection={setActiveSection}
       onLogout={handleLogout}
       loggingOut={loggingOut}
+      demoAccounts={appConfigQuery.data?.demoModeEnabled ? appConfigQuery.data.demoAccounts : undefined}
+      onSwitchDemoRole={handleSwitchDemoRole}
+      switchingRole={switchingRole}
     >
       {overviewQuery.isLoading && (activeSection === 'overview' || activeSection === 'audit') && (
         <div className="space-y-6">

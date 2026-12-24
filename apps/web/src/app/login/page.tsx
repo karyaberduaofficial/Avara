@@ -1,11 +1,26 @@
 'use client';
 
 import { loginSchema } from '@avara/shared-types';
-import { ArrowRight, Building2, Eye, EyeOff, Lock, ShieldCheck } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { ArrowRight, Building2, Eye, EyeOff, Lock, ShieldCheck, Sparkles } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { SmartImage } from '@/components/smart-image';
 import { ApiClientError, apiRequest } from '@/lib/api';
+
+interface DemoAccountOption {
+  role: string;
+  label: string;
+  name: string;
+  subtitle: string;
+  email: string;
+  audience: 'WEB' | 'MOBILE';
+}
+
+interface AppConfigPayload {
+  demoModeEnabled?: boolean;
+  demoAccounts?: DemoAccountOption[];
+}
 
 export default function LoginPage() {
   const router = useRouter();
@@ -15,6 +30,14 @@ export default function LoginPage() {
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [demoLoadingRole, setDemoLoadingRole] = useState<string | null>(null);
+  const [demoAudience, setDemoAudience] = useState<'WEB' | 'MOBILE'>('WEB');
+
+  const configQuery = useQuery({
+    queryKey: ['public-app-config'],
+    queryFn: () => apiRequest<AppConfigPayload>('/app-config'),
+    retry: false,
+  });
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -49,6 +72,31 @@ export default function LoginPage() {
       setSubmitting(false);
     }
   }
+
+  async function handleDemoLogin(role: string) {
+    setFieldErrors({});
+    setServerError(null);
+    setDemoLoadingRole(role);
+    try {
+      await apiRequest('/auth/demo-login', {
+        method: 'POST',
+        body: JSON.stringify({ role }),
+      });
+      router.replace('/');
+    } catch (err) {
+      if (err instanceof ApiClientError) {
+        setServerError(err.message);
+      } else {
+        setServerError('Gagal masuk melalui Mode Demo. Silakan coba kembali.');
+      }
+    } finally {
+      setDemoLoadingRole(null);
+    }
+  }
+
+  const demoEnabled = Boolean(configQuery.data?.demoModeEnabled);
+  const allDemoAccounts = configQuery.data?.demoAccounts ?? [];
+  const visibleDemoAccounts = allDemoAccounts.filter((a) => a.audience === demoAudience);
 
   return (
     <div className="grid min-h-screen bg-avara-canvas lg:grid-cols-12">
@@ -107,32 +155,32 @@ export default function LoginPage() {
         </div>
       </section>
 
-      {/* Right Operational Sign-In Panel */}
-      <main className="flex flex-col justify-center px-5 py-10 sm:px-10 lg:col-span-5 lg:px-14">
-        <div className="mx-auto w-full max-w-md">
-          <div className="avara-surface p-7 sm:p-9">
+      {/* Right Operational Sign-In & Demo Role Switcher Panel */}
+      <main className="flex flex-col justify-center px-5 py-8 sm:px-10 lg:col-span-5 lg:px-12">
+        <div className="mx-auto w-full max-w-md space-y-4">
+          <div className="avara-surface p-6 sm:p-8">
             <div className="flex items-center gap-2 text-[11px] font-bold tracking-[0.18em] text-avara-gold">
               <Lock className="h-3.5 w-3.5" aria-hidden="true" />
               OTENTIKASI PENGELOLA
             </div>
-            <h2 className="mt-2.5 text-2xl font-bold tracking-tight text-avara-navy">
+            <h2 className="mt-2 text-2xl font-bold tracking-tight text-avara-navy">
               Masuk ke AVARA Management
             </h2>
-            <p className="mt-1.5 text-sm leading-relaxed text-avara-muted">
-              Masukkan kredensial staf atau pengelola terdaftar. Setiap percobaan masuk dicatat pada
-              audit log gedung.
+            <p className="mt-1 text-xs leading-relaxed text-avara-muted sm:text-sm">
+              Masukkan kredensial staf terdaftar atau gunakan Mode Demo di bawah untuk berpindah
+              role secara instan.
             </p>
 
             {serverError && (
               <div
                 role="alert"
-                className="mt-5 rounded-inner border border-[#FBCAC5] bg-[#FEF3F2] px-4 py-3 text-xs font-medium leading-relaxed text-avara-coral"
+                className="mt-4 rounded-inner border border-[#FBCAC5] bg-[#FEF3F2] px-4 py-3 text-xs font-medium leading-relaxed text-avara-coral"
               >
                 {serverError}
               </div>
             )}
 
-            <form onSubmit={handleSubmit} className="mt-6 space-y-5" noValidate>
+            <form onSubmit={handleSubmit} className="mt-5 space-y-4" noValidate>
               <div>
                 <label htmlFor="email" className="block text-xs font-semibold text-avara-navy">
                   Email Akun
@@ -147,10 +195,10 @@ export default function LoginPage() {
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="manager@avara-demo.id"
                   aria-invalid={Boolean(fieldErrors.email)}
-                  className="avara-input mt-1.5 block h-12 w-full px-4 text-sm"
+                  className="avara-input mt-1.5 block h-11 w-full px-4 text-sm"
                 />
                 {fieldErrors.email && (
-                  <p className="mt-1.5 text-xs font-medium text-avara-coral">{fieldErrors.email}</p>
+                  <p className="mt-1 text-xs font-medium text-avara-coral">{fieldErrors.email}</p>
                 )}
               </div>
 
@@ -169,19 +217,19 @@ export default function LoginPage() {
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Masukkan kata sandi"
                     aria-invalid={Boolean(fieldErrors.password)}
-                    className="avara-input block h-12 w-full pl-4 pr-11 text-sm"
+                    className="avara-input block h-11 w-full pl-4 pr-11 text-sm"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((v) => !v)}
                     aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
-                    className="absolute inset-y-0 right-1 my-auto inline-flex h-10 w-10 items-center justify-center rounded-lg text-avara-muted transition hover:text-avara-navy"
+                    className="absolute inset-y-0 right-1 my-auto inline-flex h-9 w-9 items-center justify-center rounded-lg text-avara-muted transition hover:text-avara-navy"
                   >
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
                 </div>
                 {fieldErrors.password && (
-                  <p className="mt-1.5 text-xs font-medium text-avara-coral">
+                  <p className="mt-1 text-xs font-medium text-avara-coral">
                     {fieldErrors.password}
                   </p>
                 )}
@@ -189,19 +237,75 @@ export default function LoginPage() {
 
               <button
                 type="submit"
-                disabled={submitting}
-                className="flex h-12 w-full items-center justify-center gap-2 rounded-inner bg-avara-navy px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-avara-navy-hover active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
+                disabled={submitting || Boolean(demoLoadingRole)}
+                className="flex h-11 w-full items-center justify-center gap-2 rounded-inner bg-avara-navy px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-avara-navy-hover active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <span>{submitting ? 'Memverifikasi kredensial...' : 'Masuk ke Dashboard'}</span>
                 {!submitting && <ArrowRight className="h-4 w-4" aria-hidden="true" />}
               </button>
             </form>
-
-            <div className="mt-6 border-t border-avara-border pt-4 text-center text-[11px] leading-relaxed text-avara-muted">
-              Akses otomatis disesuaikan menurut role: Super Admin, Building Manager, Security,
-              Receptionist, atau Technician.
-            </div>
           </div>
+
+          {/* Env-Gated Mode Demo 1-Click Role Access (Zero passwords in client code) */}
+          {demoEnabled && allDemoAccounts.length > 0 && (
+            <section className="avara-surface p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.15em] text-avara-gold">
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                  Mode Demo · Masuk 1-Klik
+                </div>
+                <div className="inline-flex rounded-lg border border-avara-border bg-avara-canvas p-0.5 text-[11px] font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setDemoAudience('WEB')}
+                    className={`rounded-md px-2.5 py-1 transition ${
+                      demoAudience === 'WEB'
+                        ? 'bg-avara-navy text-white'
+                        : 'text-avara-muted hover:text-avara-navy'
+                    }`}
+                  >
+                    Staf (5)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDemoAudience('MOBILE')}
+                    className={`rounded-md px-2.5 py-1 transition ${
+                      demoAudience === 'MOBILE'
+                        ? 'bg-avara-navy text-white'
+                        : 'text-avara-muted hover:text-avara-navy'
+                    }`}
+                  >
+                    Penghuni (3)
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {visibleDemoAccounts.map((acc) => {
+                  const busy = demoLoadingRole === acc.role;
+                  return (
+                    <button
+                      key={acc.role}
+                      type="button"
+                      disabled={submitting || Boolean(demoLoadingRole)}
+                      onClick={() => void handleDemoLogin(acc.role)}
+                      className="group flex flex-col items-start rounded-inner border border-avara-border bg-avara-canvas px-3 py-2.5 text-left transition hover:border-avara-navy hover:bg-white disabled:opacity-55"
+                    >
+                      <div className="flex w-full items-center justify-between gap-1">
+                        <span className="truncate text-xs font-bold text-avara-navy">
+                          {busy ? 'Memasuki...' : acc.label}
+                        </span>
+                        <ArrowRight className="h-3 w-3 shrink-0 text-avara-gold opacity-60 transition group-hover:translate-x-0.5 group-hover:opacity-100" />
+                      </div>
+                      <span className="mt-0.5 line-clamp-1 text-[10px] text-avara-muted">
+                        {acc.name} · {acc.subtitle}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
         </div>
       </main>
     </div>

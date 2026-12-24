@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import type { RoleCode } from '@avara/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { colors, layout } from '@avara/ui-tokens';
 import React, { useEffect, useState } from 'react';
@@ -54,7 +55,7 @@ function getInitials(name?: string): string {
 }
 
 export default function ProfileTabScreen() {
-  const { user, logout, reloadMe } = useAuth();
+  const { user, logout, reloadMe, demoLogin } = useAuth();
   const qc = useQueryClient();
 
   const [fullName, setFullName] = useState(user?.fullName ?? '');
@@ -66,6 +67,22 @@ export default function ProfileTabScreen() {
   const [deactivatePassword, setDeactivatePassword] = useState('');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [switchingDemoRole, setSwitchingDemoRole] = useState<string | null>(null);
+
+  const demoConfigQuery = useQuery({
+    queryKey: ['mobile-public-app-config'],
+    queryFn: () =>
+      mobileApiRequest<{
+        demoModeEnabled?: boolean;
+        demoAccounts?: Array<{
+          role: RoleCode;
+          label: string;
+          name: string;
+          audience: 'WEB' | 'MOBILE';
+        }>;
+      }>('/app-config', { auth: false }),
+    retry: false,
+  });
 
   useEffect(() => {
     if (user) {
@@ -205,6 +222,63 @@ export default function ProfileTabScreen() {
           <View style={styles.infoBanner}>
             <Ionicons name="checkmark-circle" size={18} color={colors.semantic.infoText} />
             <Text style={styles.infoBannerText}>{statusMessage}</Text>
+          </View>
+        ) : null}
+
+        {/* Mode Demo — In-App 1-Tap Role Switcher */}
+        {demoConfigQuery.data?.demoModeEnabled && (demoConfigQuery.data.demoAccounts?.length ?? 0) > 0 ? (
+          <View style={styles.card}>
+            <Text style={styles.overline}>MODE DEMO · GANTI ROLE CEPAT</Text>
+            <Text style={styles.meta}>
+              Ketuk role di bawah untuk langsung mencoba hak akses berbeda tanpa perlu keluar.
+            </Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 8, paddingTop: 4 }}
+            >
+              {(demoConfigQuery.data.demoAccounts ?? []).map((acc) => {
+                const isCurrent = user?.roles.includes(acc.role);
+                const busy = switchingDemoRole === acc.role;
+                return (
+                  <Pressable
+                    key={acc.role}
+                    disabled={Boolean(switchingDemoRole) || isCurrent}
+                    onPress={async () => {
+                      setSwitchingDemoRole(acc.role);
+                      try {
+                        await demoLogin(acc.role);
+                        await qc.invalidateQueries();
+                        setStatusMessage(`Berpindah ke Mode Demo: ${acc.label} (${acc.name}).`);
+                      } catch (err) {
+                        setStatusMessage(err instanceof Error ? err.message : 'Gagal berpindah role.');
+                      } finally {
+                        setSwitchingDemoRole(null);
+                      }
+                    }}
+                    style={[
+                      styles.revokeChip,
+                      {
+                        backgroundColor: isCurrent ? colors.brand.navy900 : colors.brand.gold100,
+                        borderColor: isCurrent ? colors.brand.navy900 : colors.brand.gold200,
+                        paddingHorizontal: 12,
+                        paddingVertical: 8,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        color: isCurrent ? '#FFFFFF' : colors.brand.navy900,
+                        fontSize: 12,
+                        fontWeight: '700',
+                      }}
+                    >
+                      {busy ? 'Memuat...' : acc.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
           </View>
         ) : null}
 

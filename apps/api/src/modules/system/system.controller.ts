@@ -58,7 +58,78 @@ export class SystemController {
         iotControlMode: 'SIMULATED',
         cctvMode: 'DEMO_MEDIA',
         nfcIosHceSupported: false,
+        demoModeEnabled: env.DEMO_MODE_ENABLED === 'true',
       },
+      demoModeEnabled: env.DEMO_MODE_ENABLED === 'true',
+      demoAccounts:
+        env.DEMO_MODE_ENABLED === 'true'
+          ? [
+              {
+                role: 'SUPER_ADMIN',
+                label: 'Super Admin',
+                name: 'Raka Mahendra',
+                subtitle: 'Kontrol penuh lintas modul & audit',
+                email: 'superadmin@avara-demo.id',
+                audience: 'WEB',
+              },
+              {
+                role: 'BUILDING_MANAGER',
+                label: 'Building Manager',
+                name: 'Sinta Wijaya',
+                subtitle: 'Operasional gedung, lease, fasilitas & billing',
+                email: 'manager@avara-demo.id',
+                audience: 'WEB',
+              },
+              {
+                role: 'RECEPTIONIST',
+                label: 'Receptionist',
+                name: 'Rina Lestari',
+                subtitle: 'Paket masuk, QR pickup & direktori penghuni',
+                email: 'reception@avara-demo.id',
+                audience: 'WEB',
+              },
+              {
+                role: 'SECURITY',
+                label: 'Security',
+                name: 'Agus Setiawan',
+                subtitle: 'Akses pintu, QR tamu, insiden & CCTV umum',
+                email: 'security@avara-demo.id',
+                audience: 'WEB',
+              },
+              {
+                role: 'TECHNICIAN',
+                label: 'Technician',
+                name: 'Hendra Gunawan',
+                subtitle: 'Work order maintenance tertugas (isolasi ketat)',
+                email: 'technician@avara-demo.id',
+                audience: 'WEB',
+              },
+              {
+                role: 'TENANT',
+                label: 'Tenant · Unit 12A',
+                name: 'Nadia Kusuma',
+                subtitle: 'Penghuni aktif (pintu, IoT, paket, CCTV 12A)',
+                email: 'tenant.12a@avara-demo.id',
+                audience: 'MOBILE',
+              },
+              {
+                role: 'UNIT_OWNER',
+                label: 'Unit Owner · 12A & 12B',
+                name: 'Budi Santoso',
+                subtitle: 'Penuh di 12B, dibatasi privasi di 12A',
+                email: 'owner.12a@avara-demo.id',
+                audience: 'MOBILE',
+              },
+              {
+                role: 'FAMILY_MEMBER',
+                label: 'Family Member · 12A',
+                name: 'Arif Kusuma',
+                subtitle: 'Akses keluarga terbatas (pintu, lampu, paket)',
+                email: 'family.12a@avara-demo.id',
+                audience: 'MOBILE',
+              },
+            ]
+          : [],
     };
   }
 

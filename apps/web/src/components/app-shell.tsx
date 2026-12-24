@@ -175,12 +175,22 @@ function getInitials(name: string): string {
   return `${parts[0]![0]}${parts[parts.length - 1]![0]}`.toUpperCase();
 }
 
+export interface DemoRoleItem {
+  role: string;
+  label: string;
+  name: string;
+  audience: 'WEB' | 'MOBILE';
+}
+
 export function AppShell({
   user,
   activeSection,
   onSelectSection,
   onLogout,
   loggingOut,
+  demoAccounts,
+  onSwitchDemoRole,
+  switchingRole,
   children,
 }: {
   user: CurrentStaffUser;
@@ -188,6 +198,9 @@ export function AppShell({
   onSelectSection: (sectionId: string) => void;
   onLogout: () => void;
   loggingOut: boolean;
+  demoAccounts?: DemoRoleItem[];
+  onSwitchDemoRole?: (role: string) => void;
+  switchingRole?: boolean;
   children: ReactNode;
 }) {
   const [searchQuery, setSearchQuery] = useState('');
@@ -317,7 +330,33 @@ export function AppShell({
 
         {renderSidebarNav(false)}
 
-        <div className="border-t border-white/10 p-4">
+        <div className="border-t border-white/10 p-4 space-y-3">
+          {demoAccounts && demoAccounts.length > 0 && onSwitchDemoRole && (
+            <div>
+              <label
+                htmlFor="demo-role-switcher"
+                className="mb-1 block text-[10px] font-bold uppercase tracking-[0.14em] text-avara-gold-accent"
+              >
+                Mode Demo · Ganti Role
+              </label>
+              <select
+                id="demo-role-switcher"
+                disabled={switchingRole}
+                value={user.roles[0] ?? ''}
+                onChange={(e) => {
+                  if (e.target.value) onSwitchDemoRole(e.target.value);
+                }}
+                className="h-9 w-full rounded-inner border border-white/15 bg-avara-navy-hover px-2.5 text-xs font-semibold text-white focus:border-avara-gold-accent focus:outline-none disabled:opacity-50"
+              >
+                {demoAccounts.map((acc) => (
+                  <option key={acc.role} value={acc.role} className="bg-avara-navy text-white">
+                    {acc.label} ({acc.name})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-avara-gold-accent/40 bg-avara-navy-hover text-xs font-bold text-avara-gold-bg">
               {getInitials(user.fullName)}
@@ -331,7 +370,7 @@ export function AppShell({
             type="button"
             disabled={loggingOut}
             onClick={onLogout}
-            className="mt-3 flex h-9 w-full items-center justify-center gap-2 rounded-inner border border-white/15 bg-white/5 px-3 text-xs font-medium text-slate-200 transition hover:bg-white/10 hover:text-white disabled:opacity-50"
+            className="flex h-9 w-full items-center justify-center gap-2 rounded-inner border border-white/15 bg-white/5 px-3 text-xs font-medium text-slate-200 transition hover:bg-white/10 hover:text-white disabled:opacity-50"
           >
             <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
             {loggingOut ? 'Mengakhiri sesi...' : 'Keluar (Revoke Sesi)'}
@@ -471,14 +510,38 @@ export function AppShell({
               </button>
             </div>
             {renderSidebarNav(true)}
-            <div className="border-t border-white/10 p-4">
+            <div className="border-t border-white/10 p-4 space-y-2.5">
+              {demoAccounts && demoAccounts.length > 0 && onSwitchDemoRole && (
+                <div>
+                  <label className="mb-1 block text-[10px] font-bold uppercase tracking-[0.14em] text-avara-gold-accent">
+                    Mode Demo · Ganti Role
+                  </label>
+                  <select
+                    disabled={switchingRole}
+                    value={user.roles[0] ?? ''}
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        onSwitchDemoRole(e.target.value);
+                        setMobileNavOpen(false);
+                      }
+                    }}
+                    className="h-10 w-full rounded-inner border border-white/15 bg-avara-navy-hover px-2.5 text-xs font-semibold text-white"
+                  >
+                    {demoAccounts.map((acc) => (
+                      <option key={acc.role} value={acc.role} className="bg-avara-navy text-white">
+                        {acc.label} ({acc.name})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div className="truncate text-xs font-semibold text-white">{user.fullName}</div>
               <div className="truncate text-[11px] text-slate-300">{user.roles.join(' · ')}</div>
               <button
                 type="button"
                 disabled={loggingOut}
                 onClick={onLogout}
-                className="mt-3 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-inner border border-white/15 bg-white/5 px-3 text-xs font-medium text-white"
+                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-inner border border-white/15 bg-white/5 px-3 text-xs font-medium text-white"
               >
                 <LogOut className="h-3.5 w-3.5" />
                 {loggingOut ? 'Mengakhiri sesi...' : 'Keluar (Revoke Sesi)'}

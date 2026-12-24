@@ -6,6 +6,7 @@ interface AuthContextValue {
   user: ResidentProfile | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
+  demoLogin: (role: string) => Promise<void>;
   logout: () => Promise<void>;
   reloadMe: () => Promise<void>;
 }
@@ -49,6 +50,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(me);
   };
 
+  const demoLogin = async (role: string) => {
+    const res = await mobileApiRequest<LoginPayload>('/auth/demo-login', {
+      method: 'POST',
+      auth: false,
+      body: JSON.stringify({ role }),
+    });
+    await saveTokens(res.accessToken, res.refreshToken);
+    const me = await mobileApiRequest<ResidentProfile>('/auth/me');
+    setUser(me);
+  };
+
   const logout = async () => {
     try {
       await mobileApiRequest('/auth/logout', { method: 'POST', body: '{}' });
@@ -61,7 +73,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, reloadMe }}>
+    <AuthContext.Provider value={{ user, loading, login, demoLogin, logout, reloadMe }}>
       {children}
     </AuthContext.Provider>
   );

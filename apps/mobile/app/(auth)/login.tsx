@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useQuery } from '@tanstack/react-query';
 import { loginSchema } from '@avara/shared-types';
 import { colors, layout } from '@avara/ui-tokens';
 import React, { useState } from 'react';
@@ -16,16 +17,39 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../../src/context/auth-context';
+import { mobileApiRequest } from '../../src/lib/api';
 
 const HERO_RESIDENCE_IMG = require('../../assets/images/hero-residence.jpg');
 
+interface DemoAccountOption {
+  role: string;
+  label: string;
+  name: string;
+  subtitle: string;
+  email: string;
+  audience: 'WEB' | 'MOBILE';
+}
+
+interface AppConfigDemoPayload {
+  demoModeEnabled?: boolean;
+  demoAccounts?: DemoAccountOption[];
+}
+
 export default function ResidentLoginScreen() {
-  const { login } = useAuth();
+  const { login, demoLogin } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [demoRoleBusy, setDemoRoleBusy] = useState<string | null>(null);
+  const [demoTab, setDemoTab] = useState<'MOBILE' | 'WEB'>('MOBILE');
+
+  const configQuery = useQuery({
+    queryKey: ['mobile-public-app-config'],
+    queryFn: () => mobileApiRequest<AppConfigDemoPayload>('/app-config', { auth: false }),
+    retry: false,
+  });
 
   const handleLogin = async () => {
     setErrorMsg(null);
@@ -44,6 +68,22 @@ export default function ResidentLoginScreen() {
       setSubmitting(false);
     }
   };
+
+  const handleDemoLogin = async (role: string) => {
+    setErrorMsg(null);
+    setDemoRoleBusy(role);
+    try {
+      await demoLogin(role);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal masuk Mode Demo.');
+    } finally {
+      setDemoRoleBusy(null);
+    }
+  };
+
+  const demoEnabled = Boolean(configQuery.data?.demoModeEnabled);
+  const allDemoAccounts = configQuery.data?.demoAccounts ?? [];
+  const filteredDemo = allDemoAccounts.filter((a) => a.audience === demoTab);
 
   return (
     <SafeAreaView style={styles.safe} edges={['bottom']}>
@@ -147,12 +187,12 @@ export default function ResidentLoginScreen() {
 
               <Pressable
                 accessibilityRole="button"
-                disabled={submitting}
+                disabled={submitting || Boolean(demoRoleBusy)}
                 onPress={handleLogin}
                 style={({ pressed }) => [
                   styles.primaryBtn,
                   pressed && styles.pressed,
-                  submitting && styles.disabled,
+                  (submitting || Boolean(demoRoleBusy)) && styles.disabled,
                 ]}
               >
                 {submitting ? (
@@ -172,6 +212,76 @@ export default function ResidentLoginScreen() {
                 </Text>
               </View>
             </View>
+
+            {/* Env-Gated Mode Demo — 1-Tap Login for ALL Roles on Mobile */}
+            {demoEnabled && allDemoAccounts.length > 0 ? (
+              <View style={styles.demoCard}>
+                <View style={styles.demoHeaderRow}>
+                  <View style={styles.demoTitleRow}>
+                    <Ionicons name="sparkles" size={15} color={colors.brand.gold600} />
+                    <Text style={styles.demoOverline}>MODE DEMO · MASUK 1-TAP</Text>
+                  </View>
+                  <View style={styles.demoToggle}>
+                    <Pressable
+                      onPress={() => setDemoTab('MOBILE')}
+                      style={[styles.demoTabBtn, demoTab === 'MOBILE' && styles.demoTabActive]}
+                    >
+                      <Text
+                        style={[
+                          styles.demoTabText,
+                          demoTab === 'MOBILE' && styles.demoTabTextActive,
+                        ]}
+                      >
+                        Penghuni (3)
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => setDemoTab('WEB')}
+                      style={[styles.demoTabBtn, demoTab === 'WEB' && styles.demoTabActive]}
+                    >
+                      <Text
+                        style={[styles.demoTabText, demoTab === 'WEB' && styles.demoTabTextActive]}
+                      >
+                        Staf (5)
+                      </Text>
+                    </Pressable>
+                  </View>
+                </View>
+
+                <View style={styles.demoList}>
+                  {filteredDemo.map((acc) => {
+                    const busy = demoRoleBusy === acc.role;
+                    return (
+                      <Pressable
+                        key={acc.role}
+                        accessibilityRole="button"
+                        disabled={submitting || Boolean(demoRoleBusy)}
+                        onPress={() => void handleDemoLogin(acc.role)}
+                        style={({ pressed }) => [
+                          styles.demoRoleBtn,
+                          pressed && styles.pressed,
+                          (submitting || Boolean(demoRoleBusy)) && styles.disabled,
+                        ]}
+                      >
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.demoRoleLabel}>
+                            {busy ? 'Memasuki sesi...' : acc.label}
+                          </Text>
+                          <Text style={styles.demoRoleSub} numberOfLines={1}>
+                            {acc.name} · {acc.subtitle}
+                          </Text>
+                        </View>
+                        {busy ? (
+                          <ActivityIndicator size="small" color={colors.brand.navy900} />
+                        ) : (
+                          <Ionicons name="arrow-forward-circle" size={22} color={colors.brand.gold600} />
+                        )}
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            ) : null}
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -182,14 +292,14 @@ export default function ResidentLoginScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.neutral.canvas },
   flex: { flex: 1 },
-  scrollContent: { flexGrow: 1, paddingBottom: 32 },
-  heroImage: { width: '100%', height: 310 },
+  scrollContent: { flexGrow: 1, paddingBottom: 36 },
+  heroImage: { width: '100%', height: 290 },
   heroScrim: {
     flex: 1,
     backgroundColor: 'rgba(9, 19, 37, 0.68)',
     paddingHorizontal: layout.spacing.xl,
-    paddingTop: Platform.OS === 'ios' ? 58 : 42,
-    paddingBottom: 46,
+    paddingTop: Platform.OS === 'ios' ? 54 : 38,
+    paddingBottom: 42,
     justifyContent: 'space-between',
   },
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
@@ -206,9 +316,9 @@ const styles = StyleSheet.create({
   brandTag: { color: colors.brand.gold100, fontSize: 13, fontWeight: '800', letterSpacing: 2.2 },
   brandSub: { color: '#CBD5E1', fontSize: 11, fontWeight: '500', marginTop: 1 },
   heroCopy: { gap: 6 },
-  heroTitle: { color: '#FFFFFF', fontSize: 24, fontWeight: '800', lineHeight: 31 },
+  heroTitle: { color: '#FFFFFF', fontSize: 23, fontWeight: '800', lineHeight: 30 },
   heroSub: { color: 'rgba(226, 232, 240, 0.9)', fontSize: 13, lineHeight: 19 },
-  formWrap: { paddingHorizontal: layout.spacing.lg, marginTop: -28 },
+  formWrap: { paddingHorizontal: layout.spacing.lg, marginTop: -24, gap: 14 },
   formCard: {
     backgroundColor: colors.neutral.surface,
     borderColor: colors.neutral.border,
@@ -266,7 +376,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   primaryBtn: {
-    marginTop: 6,
+    marginTop: 4,
     minHeight: 52,
     borderRadius: layout.radius.md,
     backgroundColor: colors.brand.navy900,
@@ -276,7 +386,7 @@ const styles = StyleSheet.create({
   },
   btnInner: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   primaryBtnText: { color: colors.neutral.surface, fontSize: 15, fontWeight: '700' },
-  pressed: { opacity: 0.9, transform: [{ scale: 0.99 }] },
+  pressed: { opacity: 0.88 },
   disabled: { opacity: 0.6 },
   securityFooter: {
     flexDirection: 'row',
@@ -285,7 +395,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.neutral.border,
     paddingTop: 12,
-    marginTop: 4,
+    marginTop: 2,
   },
   securityNote: {
     flex: 1,
@@ -293,4 +403,53 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     color: colors.neutral.textMuted,
   },
+  demoCard: {
+    backgroundColor: colors.neutral.surface,
+    borderColor: colors.brand.gold200,
+    borderWidth: 1,
+    borderRadius: layout.radius.xl,
+    padding: 16,
+    gap: 12,
+  },
+  demoHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    flexWrap: 'wrap',
+  },
+  demoTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  demoOverline: {
+    color: colors.brand.gold600,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1.1,
+  },
+  demoToggle: {
+    flexDirection: 'row',
+    backgroundColor: colors.neutral.canvas,
+    borderColor: colors.neutral.border,
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 2,
+  },
+  demoTabBtn: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8 },
+  demoTabActive: { backgroundColor: colors.brand.navy900 },
+  demoTabText: { fontSize: 11, fontWeight: '700', color: colors.neutral.textSecondary },
+  demoTabTextActive: { color: '#FFFFFF' },
+  demoList: { gap: 8 },
+  demoRoleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 52,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: layout.radius.md,
+    borderWidth: 1,
+    borderColor: colors.neutral.border,
+    backgroundColor: colors.neutral.canvas,
+  },
+  demoRoleLabel: { color: colors.brand.navy900, fontSize: 13, fontWeight: '800' },
+  demoRoleSub: { color: colors.neutral.textSecondary, fontSize: 11, marginTop: 1 },
 });
