@@ -138,4 +138,26 @@ export class StorageService {
     );
     return { url, expiresInSeconds };
   }
+
+  async downloadObjectBuffer(bucket: string, objectPath: string): Promise<{
+    buffer: Buffer;
+    contentType: string;
+  }> {
+    const s3 = this.getClient();
+    try {
+      const response = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: objectPath }));
+      const bytes = await response.Body?.transformToByteArray();
+      if (!bytes || bytes.length === 0) {
+        throw new AvaraException('NOT_FOUND', 'File gambar tidak ditemukan.', HttpStatus.NOT_FOUND);
+      }
+      return {
+        buffer: Buffer.from(bytes),
+        contentType: response.ContentType || 'image/jpeg',
+      };
+    } catch (err) {
+      if (err instanceof AvaraException) throw err;
+      this.logger.warn(`Failed downloading object ${bucket}/${objectPath}: ${err instanceof Error ? err.message : String(err)}`);
+      throw new AvaraException('NOT_FOUND', 'File gambar tidak tersedia di storage.', HttpStatus.NOT_FOUND);
+    }
+  }
 }

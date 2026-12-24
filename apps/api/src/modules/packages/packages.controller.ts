@@ -58,6 +58,20 @@ export class PackagesController {
   }
 
   @RequirePermissions('packages:manage')
+  @Post(':id/pickup-token-demo')
+  @HttpCode(HttpStatus.OK)
+  issueDemoPickupToken(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Req() req: FastifyRequest & { avaraRequestId?: string },
+  ) {
+    return this.packages.issueSimulatorDemoPickupToken(user, id, {
+      ipAddress: req.ip,
+      requestId: req.avaraRequestId,
+    });
+  }
+
+  @RequirePermissions('packages:manage')
   @Post(':id/pickup/verify')
   @HttpCode(HttpStatus.OK)
   verifyPickup(

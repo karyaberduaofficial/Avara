@@ -110,6 +110,7 @@ interface FacilityItem {
   closeTime: string;
   hourlyRateIdr: number;
   requiresApproval: boolean;
+  imageUrl?: string | null;
 }
 
 interface BookingItem {
@@ -158,8 +159,13 @@ const BOOKING_SLOTS = [
 
 const MAINT_CATS = ['HVAC / AC', 'Plumbing', 'Electrical', 'Smart Lock / IoT'];
 
-function facilityImageFor(code: string, name: string) {
-  const k = `${code} ${name}`.toLowerCase();
+function facilityImageFor(f: FacilityItem) {
+  if (f.imageUrl) {
+    const apiBase = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:4710/api/v1';
+    const uri = f.imageUrl.startsWith('http') ? f.imageUrl : `${apiBase}${f.imageUrl}`;
+    return { uri };
+  }
+  const k = `${f.code} ${f.name}`.toLowerCase();
   if (k.includes('bbq') || k.includes('lounge') || k.includes('rooftop') || k.includes('sky')) return IMG_BBQ;
   if (k.includes('yoga') || k.includes('wellness') || k.includes('gym') || k.includes('studio')) return IMG_WELLNESS;
   if (k.includes('meet') || k.includes('board') || k.includes('work')) return IMG_MEETING;
@@ -679,7 +685,7 @@ export default function ServicesTabScreen() {
                 {facilities.map((f) => (
                   <View key={f.id} style={styles.photoCard}>
                     <ImageBackground
-                      source={facilityImageFor(f.code, f.name)}
+                      source={facilityImageFor(f)}
                       style={styles.photoHero}
                       resizeMode="cover"
                     >

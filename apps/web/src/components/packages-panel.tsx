@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Package, Plus, QrCode, RefreshCw } from 'lucide-react';
+import { CheckCircle2, Copy, Package, Plus, QrCode, RefreshCw, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { apiRequest, formatJakartaDateTime } from '@/lib/api';
 import type { CurrentStaffUser } from './app-shell';
@@ -44,6 +44,11 @@ export function PackagesPanel({ user }: { user: CurrentStaffUser }) {
 
   const [pickupPkgId, setPickupPkgId] = useState('');
   const [pickupToken, setPickupToken] = useState('');
+  const [demoPickupInfo, setDemoPickupInfo] = useState<{
+    token: string;
+    issuedForName: string;
+    unitCode: string;
+  } | null>(null);
   const [verifyInfo, setVerifyInfo] = useState<{
     recipientName: string;
     unitCode: string;
@@ -111,6 +116,42 @@ export function PackagesPanel({ user }: { user: CurrentStaffUser }) {
     }
   }
 
+  async function handleIssueDemoPickupToken() {
+    const targetId = pickupPkgId || waitingPackages[0]?.id;
+    if (!targetId) {
+      notify('Belum ada paket menunggu yang dapat dibuatkan token pickup.', 'danger');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await apiRequest<{
+        packageId: string;
+        pickupQrPayload: string;
+        issuedForName: string;
+        unitCode: string;
+      }>(`/packages/${targetId}/pickup-token-demo`, {
+        method: 'POST',
+        body: '{}',
+      });
+      setPickupPkgId(res.packageId);
+      setPickupToken(res.pickupQrPayload);
+      setDemoPickupInfo({
+        token: res.pickupQrPayload,
+        issuedForName: res.issuedForName,
+        unitCode: res.unitCode,
+      });
+      notify(
+        `Token QR Pickup aktif diterbitkan untuk Unit ${res.unitCode} (${res.issuedForName}).`,
+        'success',
+      );
+      await qc.invalidateQueries({ queryKey: ['packages-list'] });
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal membuat token pickup uji.', 'danger');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleConfirmPickup() {
     if (!pickupPkgId || !pickupToken.trim()) return;
     setBusy(true);
@@ -120,6 +161,7 @@ export function PackagesPanel({ user }: { user: CurrentStaffUser }) {
         body: JSON.stringify({ token: pickupToken.trim() }),
       });
       setPickupToken('');
+      setDemoPickupInfo(null);
       setVerifyInfo(null);
       notify('Penyerahan paket dikonfirmasi (one-time QR dikonsumsi atomik).', 'success');
       await qc.invalidateQueries({ queryKey: ['packages-list'] });
@@ -276,12 +318,42 @@ export function PackagesPanel({ user }: { user: CurrentStaffUser }) {
                   </option>
                 ))}
               </select>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-avara-navy">Token QR Pickup</span>
+                <button
+                  type="button"
+                  disabled={busy || waitingPackages.length === 0}
+                  onClick={() => void handleIssueDemoPickupToken()}
+                  className="inline-flex items-center gap-1 rounded-md border border-avara-gold-border bg-avara-gold-bg px-2.5 py-1 text-[11px] font-semibold text-avara-navy transition hover:bg-avara-gold-border/50 disabled:opacity-50"
+                >
+                  <Sparkles className="h-3 w-3 text-avara-gold" />
+                  Buat Token Uji Pickup (avp_...)
+                </button>
+              </div>
               <input
-                placeholder="Tempel token QR pickup (avp_...)"
+                placeholder="Klik 'Buat Token Uji Pickup' atau tempel token avp_..."
                 value={pickupToken}
                 onChange={(e) => setPickupToken(e.target.value)}
                 className="avara-input h-10 w-full px-3 font-mono"
               />
+              {demoPickupInfo && (
+                <div className="flex items-center justify-between gap-2 rounded-inner border border-avara-gold-border bg-avara-gold-bg/60 px-3 py-2 text-[11px] text-avara-navy">
+                  <span className="truncate">
+                    Unit <strong>{demoPickupInfo.unitCode}</strong> · {demoPickupInfo.issuedForName}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(demoPickupInfo.token);
+                      notify('Token avp_ disalin ke clipboard.', 'info');
+                    }}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-md border border-avara-border bg-white px-2 py-1 text-[11px] font-semibold text-avara-navy hover:bg-avara-subtle"
+                  >
+                    <Copy className="h-3 w-3" />
+                    Salin
+                  </button>
+                </div>
+              )}
               {verifyInfo && (
                 <div className="rounded-inner border border-[#ABEFC6] bg-[#ECFDF3] p-3 text-xs text-avara-sage">
                   Terverifikasi: <strong>{verifyInfo.issuedFor.fullName}</strong> berhak mengambil

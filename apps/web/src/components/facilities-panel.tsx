@@ -1,9 +1,20 @@
 'use client';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarDays, Check, Clock, Plus, RefreshCw, Users, X } from 'lucide-react';
-import { useState } from 'react';
-import { apiRequest, formatJakartaDateTime } from '@/lib/api';
+import {
+  CalendarDays,
+  Check,
+  Clock,
+  ImagePlus,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react';
+import { useState, type ChangeEvent } from 'react';
+import { API_BASE, apiRequest, formatJakartaDateTime } from '@/lib/api';
 import type { CurrentStaffUser } from './app-shell';
 import { AvaraDialog } from './avara-dialog';
 import { SmartImage } from './smart-image';
@@ -24,6 +35,15 @@ interface FacilityItem {
   requiresApproval: boolean;
   cancellationPolicy: string;
   isActive: boolean;
+  hasCustomImage?: boolean;
+  imageUrl?: string | null;
+}
+
+interface PendingImageUpload {
+  fileName: string;
+  mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+  contentBase64: string;
+  previewUrl: string;
 }
 
 interface BookingRow {
@@ -56,7 +76,7 @@ function formatIdr(v: number) {
   }).format(v);
 }
 
-function facilityPhoto(code: string, name: string): string {
+function defaultFacilityPhoto(code: string, name: string): string {
   const key = `${code} ${name}`.toLowerCase();
   if (key.includes('bbq') || key.includes('lounge') || key.includes('rooftop') || key.includes('sky')) {
     return '/images/facility-bbq-lounge.jpg';
@@ -70,18 +90,63 @@ function facilityPhoto(code: string, name: string): string {
   return '/images/hero-residence.jpg';
 }
 
+function resolvedFacilityPhoto(f: FacilityItem): string {
+  if (f.imageUrl) {
+    return f.imageUrl.startsWith('http') ? f.imageUrl : `${API_BASE}${f.imageUrl}`;
+  }
+  return defaultFacilityPhoto(f.code, f.name);
+}
+
+const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+
+async function readFileAsImageUpload(file: File): Promise<PendingImageUpload> {
+  if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
+    throw new Error('Format gambar harus JPG, PNG, atau WebP.');
+  }
+  if (file.size > MAX_IMAGE_BYTES) {
+    throw new Error('Ukuran gambar maksimal 5 MB.');
+  }
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error('Gagal membaca file gambar.'));
+    reader.readAsDataURL(file);
+  });
+  return {
+    fileName: file.name,
+    mimeType: file.type as PendingImageUpload['mimeType'],
+    contentBase64: dataUrl,
+    previewUrl: dataUrl,
+  };
+}
+
 export function FacilitiesPanel({ user }: { user: CurrentStaffUser }) {
   const qc = useQueryClient();
   const { notify } = useToast();
   const canManage = user.permissions.includes('facilities:manage');
   const canApprove = user.permissions.includes('facilities:approve');
 
+  // Create Facility state
   const [createOpen, setCreateOpen] = useState(false);
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [capacity, setCapacity] = useState(10);
   const [hourlyRateIdr, setHourlyRateIdr] = useState(100000);
   const [requiresApproval, setRequiresApproval] = useState(false);
+  const [createImage, setCreateImage] = useState<PendingImageUpload | null>(null);
+
+  // Edit Facility & Image state
+  const [editTarget, setEditTarget] = useState<FacilityItem | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editCapacity, setEditCapacity] = useState(10);
+  const [editOpenTime, setEditOpenTime] = useState('07:00');
+  const [editCloseTime, setEditCloseTime] = useState('22:00');
+  const [editRate, setEditRate] = useState(0);
+  const [editApproval, setEditApproval] = useState(false);
+  const [editImage, setEditImage] = useState<PendingImageUpload | null>(null);
+  const [editRemoveImage, setEditRemoveImage] = useState(false);
+
   const [busy, setBusy] = useState(false);
 
   const facilitiesQuery = useQuery({
@@ -93,6 +158,43 @@ export function FacilitiesPanel({ user }: { user: CurrentStaffUser }) {
     queryKey: ['facility-bookings-list'],
     queryFn: () => apiRequest<BookingRow[]>('/facility-bookings'),
   });
+
+  function openEditFacility(f: FacilityItem) {
+    setEditTarget(f);
+    setEditName(f.name);
+    setEditCapacity(f.capacity);
+    setEditOpenTime(f.openTime);
+    setEditCloseTime(f.closeTime);
+    setEditRate(f.hourlyRateIdr);
+    setEditApproval(f.requiresApproval);
+    setEditImage(null);
+    setEditRemoveImage(false);
+  }
+
+  async function handleSelectCreateImage(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const uploaded = await readFileAsImageUpload(file);
+      setCreateImage(uploaded);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memilih gambar.', 'danger');
+    }
+  }
+
+  async function handleSelectEditImage(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const uploaded = await readFileAsImageUpload(file);
+      setEditImage(uploaded);
+      setEditRemoveImage(false);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memilih gambar.', 'danger');
+    }
+  }
 
   async function handleCreateFacility(e: React.FormEvent) {
     e.preventDefault();
@@ -106,15 +208,63 @@ export function FacilitiesPanel({ user }: { user: CurrentStaffUser }) {
           capacity: Number(capacity),
           hourlyRateIdr: Number(hourlyRateIdr),
           requiresApproval,
+          ...(createImage
+            ? {
+                image: {
+                  fileName: createImage.fileName,
+                  mimeType: createImage.mimeType,
+                  contentBase64: createImage.contentBase64,
+                },
+              }
+            : {}),
         }),
       });
       setCreateOpen(false);
       setCode('');
       setName('');
-      notify('Fasilitas baru berhasil ditambahkan ke katalog gedung.', 'success');
+      setCreateImage(null);
+      notify('Fasilitas baru beserta gambar berhasil disimpan.', 'success');
       await qc.invalidateQueries({ queryKey: ['facilities-list'] });
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal menambah fasilitas.', 'danger');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleUpdateFacility(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editTarget) return;
+    setBusy(true);
+    try {
+      await apiRequest(`/facilities/${editTarget.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          name: editName.trim(),
+          capacity: Number(editCapacity),
+          openTime: editOpenTime,
+          closeTime: editCloseTime,
+          hourlyRateIdr: Number(editRate),
+          requiresApproval: editApproval,
+          ...(editRemoveImage ? { removeImage: true } : {}),
+          ...(editImage
+            ? {
+                image: {
+                  fileName: editImage.fileName,
+                  mimeType: editImage.mimeType,
+                  contentBase64: editImage.contentBase64,
+                },
+              }
+            : {}),
+        }),
+      });
+      setEditTarget(null);
+      setEditImage(null);
+      setEditRemoveImage(false);
+      notify('Perubahan fasilitas & gambar berhasil disimpan.', 'success');
+      await qc.invalidateQueries({ queryKey: ['facilities-list'] });
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menyimpan perubahan fasilitas.', 'danger');
     } finally {
       setBusy(false);
     }
@@ -142,6 +292,14 @@ export function FacilitiesPanel({ user }: { user: CurrentStaffUser }) {
     }
   }
 
+  const editPreviewSrc = editImage
+    ? editImage.previewUrl
+    : editTarget && !editRemoveImage
+      ? resolvedFacilityPhoto(editTarget)
+      : editTarget
+        ? defaultFacilityPhoto(editTarget.code, editTarget.name)
+        : '';
+
   return (
     <div className="space-y-6">
       {/* Facility Showcase Photo Cards */}
@@ -150,7 +308,7 @@ export function FacilitiesPanel({ user }: { user: CurrentStaffUser }) {
           <div>
             <h2 className="text-sm font-bold text-avara-navy">Katalog Fasilitas AVARA Residence</h2>
             <p className="text-xs text-avara-muted">
-              Anti-overbooking konkuren dijaga langsung oleh PostgreSQL GiST Exclusion Constraint.
+              Kelola foto dan detail fasilitas properti. Anti-overbooking dijaga oleh PostgreSQL GiST Exclusion Constraint.
             </p>
           </div>
           {canManage && (
@@ -170,17 +328,27 @@ export function FacilitiesPanel({ user }: { user: CurrentStaffUser }) {
             <article key={f.id} className="avara-surface group overflow-hidden">
               <div className="relative aspect-[16/10] w-full overflow-hidden bg-avara-navy">
                 <SmartImage
-                  src={facilityPhoto(f.code, f.name)}
+                  src={resolvedFacilityPhoto(f)}
                   alt={f.name}
                   fallbackLabel={f.name}
                   className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-avara-navy-deep/80 via-avara-navy-deep/10 to-transparent" />
-                <div className="absolute left-3.5 top-3.5">
+                <div className="absolute left-3.5 right-3.5 top-3.5 flex items-center justify-between gap-2">
                   <StatusBadge
                     label={f.requiresApproval ? 'APPROVAL' : 'AUTO-CONFIRM'}
                     tone={f.requiresApproval ? 'warning' : 'success'}
                   />
+                  {canManage && (
+                    <button
+                      type="button"
+                      onClick={() => openEditFacility(f)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-white/25 bg-avara-navy/85 px-2.5 py-1 text-[11px] font-semibold text-avara-gold-bg backdrop-blur-sm transition hover:bg-avara-navy"
+                    >
+                      <Pencil className="h-3 w-3" />
+                      Edit &amp; Foto
+                    </button>
+                  )}
                 </div>
                 <div className="absolute bottom-3.5 left-3.5 right-3.5 flex items-end justify-between gap-2 text-white">
                   <div>
@@ -315,36 +483,76 @@ export function FacilitiesPanel({ user }: { user: CurrentStaffUser }) {
         </div>
       </section>
 
-      {/* Add Facility Native Dialog */}
+      {/* Add Facility Native Dialog with Image Upload */}
       <AvaraDialog
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         title="Tambah Fasilitas Baru"
-        subtitle="Fasilitas aktif akan langsung tersedia untuk pemesanan penghuni."
-        maxWidthClass="max-w-md"
+        subtitle="Fasilitas aktif beserta fotonya akan langsung tampil di Web & Mobile."
+        maxWidthClass="max-w-lg"
       >
         <form onSubmit={handleCreateFacility} className="space-y-4 text-xs">
+          {/* Image Upload Preview */}
           <div>
-            <label className="mb-1.5 block font-semibold text-avara-navy">Kode Fasilitas</label>
-            <input
-              required
-              autoFocus
-              placeholder="Mis. FAC-THEATER-01"
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              className="avara-input h-10 w-full px-3 font-mono uppercase"
-            />
+            <label className="mb-1.5 block font-semibold text-avara-navy">
+              Foto Fasilitas (JPG / PNG / WebP, maks. 5 MB)
+            </label>
+            {createImage ? (
+              <div className="relative overflow-hidden rounded-inner border border-avara-border">
+                <img
+                  src={createImage.previewUrl}
+                  alt="Preview foto fasilitas baru"
+                  className="aspect-[16/9] w-full object-cover"
+                />
+                <button
+                  type="button"
+                  onClick={() => setCreateImage(null)}
+                  className="absolute right-2.5 top-2.5 inline-flex items-center gap-1 rounded-lg bg-avara-coral px-2.5 py-1 text-[11px] font-semibold text-white shadow"
+                >
+                  <Trash2 className="h-3 w-3" /> Hapus Foto
+                </button>
+              </div>
+            ) : (
+              <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-inner border border-dashed border-avara-border-strong bg-avara-canvas px-4 py-6 text-center transition hover:border-avara-navy hover:bg-avara-subtle/70">
+                <ImagePlus className="h-6 w-6 text-avara-gold" />
+                <div className="font-semibold text-avara-navy">Pilih Foto Fasilitas dari Perangkat</div>
+                <div className="text-[11px] text-avara-muted">
+                  Opsional — bila kosong akan memakai foto arsitektural bawaan AVARA.
+                </div>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="hidden"
+                  onChange={(e) => void handleSelectCreateImage(e)}
+                />
+              </label>
+            )}
           </div>
-          <div>
-            <label className="mb-1.5 block font-semibold text-avara-navy">Nama Fasilitas</label>
-            <input
-              required
-              placeholder="Mis. Private Screening Theater"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="avara-input h-10 w-full px-3"
-            />
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1.5 block font-semibold text-avara-navy">Kode Fasilitas</label>
+              <input
+                required
+                autoFocus
+                placeholder="Mis. FAC-THEATER-01"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                className="avara-input h-10 w-full px-3 font-mono uppercase"
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block font-semibold text-avara-navy">Nama Fasilitas</label>
+              <input
+                required
+                placeholder="Mis. Private Screening Theater"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="avara-input h-10 w-full px-3"
+              />
+            </div>
           </div>
+
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="mb-1.5 block font-semibold text-avara-navy">Kapasitas (Orang)</label>
@@ -368,6 +576,7 @@ export function FacilitiesPanel({ user }: { user: CurrentStaffUser }) {
               />
             </div>
           </div>
+
           <label className="flex items-center gap-2.5 rounded-inner border border-avara-border bg-avara-canvas p-3 text-avara-ink">
             <input
               type="checkbox"
@@ -377,6 +586,7 @@ export function FacilitiesPanel({ user }: { user: CurrentStaffUser }) {
             />
             <span className="font-medium">Memerlukan persetujuan Building Manager sebelum konfirmasi</span>
           </label>
+
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
@@ -390,10 +600,153 @@ export function FacilitiesPanel({ user }: { user: CurrentStaffUser }) {
               disabled={busy}
               className="h-10 rounded-inner bg-avara-navy px-5 font-semibold text-white disabled:opacity-50"
             >
-              Simpan Fasilitas
+              {busy ? 'Menyimpan...' : 'Simpan Fasilitas'}
             </button>
           </div>
         </form>
+      </AvaraDialog>
+
+      {/* Edit Saved Facility & Edit/Replace/Remove Image Dialog */}
+      <AvaraDialog
+        open={Boolean(editTarget)}
+        onClose={() => setEditTarget(null)}
+        title={editTarget ? `Edit Fasilitas — ${editTarget.code}` : 'Edit Fasilitas'}
+        subtitle="Tambahkan, ganti, atau reset foto fasilitas serta perbarui rincian operasional."
+        maxWidthClass="max-w-lg"
+      >
+        {editTarget && (
+          <form onSubmit={handleUpdateFacility} className="space-y-4 text-xs">
+            {/* Image Editor Section */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <label className="font-semibold text-avara-navy">Foto Fasilitas Saat Ini</label>
+                {editImage ? (
+                  <StatusBadge label="Foto Baru Siap Disimpan" tone="info" />
+                ) : editRemoveImage ? (
+                  <StatusBadge label="Akan Kembali ke Foto Default" tone="warning" />
+                ) : editTarget.hasCustomImage ? (
+                  <StatusBadge label="Foto Kustom Aktif" tone="success" />
+                ) : (
+                  <StatusBadge label="Foto Bawaan AVARA" tone="neutral" />
+                )}
+              </div>
+
+              <div className="relative overflow-hidden rounded-inner border border-avara-border bg-avara-navy">
+                <img
+                  src={editPreviewSrc}
+                  alt={editName}
+                  className="aspect-[16/9] w-full object-cover"
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-inner border border-avara-navy bg-white px-3.5 font-semibold text-avara-navy transition hover:bg-avara-canvas">
+                  <ImagePlus className="h-3.5 w-3.5 text-avara-gold" />
+                  {editImage || editTarget.hasCustomImage ? 'Ganti Foto Baru' : 'Tambah Foto Fasilitas'}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    className="hidden"
+                    onChange={(e) => void handleSelectEditImage(e)}
+                  />
+                </label>
+
+                {(editImage || (editTarget.hasCustomImage && !editRemoveImage)) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditImage(null);
+                      setEditRemoveImage(true);
+                    }}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-inner border border-[#FBCAC5] bg-[#FEF3F2] px-3 font-semibold text-avara-coral hover:bg-red-100"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Hapus Foto Kustom
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block font-semibold text-avara-navy">Nama Fasilitas</label>
+              <input
+                required
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+                className="avara-input h-10 w-full px-3"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1.5 block font-semibold text-avara-navy">Kapasitas (Orang)</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={editCapacity}
+                  onChange={(e) => setEditCapacity(Number(e.target.value))}
+                  className="avara-input h-10 w-full px-3"
+                />
+              </div>
+              <div>
+                <label className="mb-1.5 block font-semibold text-avara-navy">Tarif / Jam (IDR)</label>
+                <input
+                  type="number"
+                  min={0}
+                  step={10000}
+                  value={editRate}
+                  onChange={(e) => setEditRate(Number(e.target.value))}
+                  className="avara-input h-10 w-full px-3 font-mono"
+                />
+              </div>
+              <div>
+                <label className="mb-1.5 block font-semibold text-avara-navy">Jam Buka (HH:MM)</label>
+                <input
+                  required
+                  value={editOpenTime}
+                  onChange={(e) => setEditOpenTime(e.target.value)}
+                  className="avara-input h-10 w-full px-3 font-mono"
+                />
+              </div>
+              <div>
+                <label className="mb-1.5 block font-semibold text-avara-navy">Jam Tutup (HH:MM)</label>
+                <input
+                  required
+                  value={editCloseTime}
+                  onChange={(e) => setEditCloseTime(e.target.value)}
+                  className="avara-input h-10 w-full px-3 font-mono"
+                />
+              </div>
+            </div>
+
+            <label className="flex items-center gap-2.5 rounded-inner border border-avara-border bg-avara-canvas p-3 text-avara-ink">
+              <input
+                type="checkbox"
+                checked={editApproval}
+                onChange={(e) => setEditApproval(e.target.checked)}
+                className="h-4 w-4 rounded accent-avara-navy"
+              />
+              <span className="font-medium">Memerlukan persetujuan Building Manager</span>
+            </label>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditTarget(null)}
+                className="h-10 rounded-inner border border-avara-border px-4 font-semibold text-avara-ink"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="h-10 rounded-inner bg-avara-navy px-5 font-semibold text-white disabled:opacity-50"
+              >
+                {busy ? 'Menyimpan...' : 'Simpan Perubahan'}
+              </button>
+            </div>
+          </form>
+        )}
       </AvaraDialog>
     </div>
   );

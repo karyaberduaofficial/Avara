@@ -238,6 +238,106 @@ export class PackagesService {
   }
 
   /**
+   * Authorized reception/manager simulator helper:
+   * Mints a real one-time avp_ pickup token for the unit's active occupant (respecting TENANT_OCCUPIED)
+   * so staff can immediately verify & test QR pickup handover on the dashboard.
+   */
+  async issueSimulatorDemoPickupToken(user: AuthenticatedUser, packageId: string, meta: RequestMeta) {
+    const pkg = await this.prisma.packageItem.findUnique({
+      where: { id: packageId },
+      include: {
+        unit: {
+          select: {
+            id: true,
+            unitCode: true,
+            occupancyMode: true,
+            relationships: {
+              where: { status: 'ACTIVE' },
+              include: { user: { select: { id: true, fullName: true } } },
+            },
+          },
+        },
+      },
+    });
+    if (!pkg) {
+      throw new AvaraException('NOT_FOUND', 'Data paket tidak ditemukan.', HttpStatus.NOT_FOUND);
+    }
+    if (
+      pkg.status === PackageStatus.PICKED_UP ||
+      pkg.status === PackageStatus.RETURNED ||
+      pkg.status === PackageStatus.CANCELLED
+    ) {
+      throw new AvaraException(
+        'VALIDATION_ERROR',
+        `QR pickup tidak dapat diterbitkan karena paket berstatus ${pkg.status}.`,
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    const rels = pkg.unit.relationships;
+    const preferredRel =
+      pkg.unit.occupancyMode === 'TENANT_OCCUPIED'
+        ? rels.find((r) => r.relationshipType === 'TENANT') ??
+          rels.find((r) => r.relationshipType === 'FAMILY_MEMBER')
+        : rels.find((r) => r.relationshipType === 'UNIT_OWNER') ?? rels[0];
+
+    const issuedForUserId = preferredRel?.user.id ?? user.id;
+    const issuedForName = preferredRel?.user.fullName ?? user.fullName;
+
+    const rawToken = `avp_${generateOpaqueToken(24)}`;
+    const tokenHash = sha256Hex(rawToken);
+    const expiresAt = new Date(Date.now() + PICKUP_TOKEN_TTL_MS);
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.packagePickupToken.updateMany({
+        where: { packageId: pkg.id, revokedAt: null, consumedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      await tx.packagePickupToken.create({
+        data: {
+          packageId: pkg.id,
+          issuedForUserId,
+          tokenHash,
+          expiresAt,
+          maxUses: 1,
+        },
+      });
+      await tx.packageItem.update({
+        where: { id: pkg.id },
+        data: { status: PackageStatus.READY_FOR_PICKUP },
+      });
+      await tx.packageEvent.create({
+        data: {
+          packageId: pkg.id,
+          actorUserId: user.id,
+          eventType: 'PICKUP_TOKEN_ISSUED',
+          note: `Token QR pickup uji diterbitkan untuk ${issuedForName}.`,
+        },
+      });
+    });
+
+    await this.audit.record({
+      actorId: user.id,
+      action: 'PACKAGE_SIMULATOR_PICKUP_TOKEN_ISSUED',
+      resourceType: 'PACKAGE',
+      resourceId: pkg.id,
+      result: AuditResult.SUCCESS,
+      ipAddress: meta.ipAddress,
+      requestId: meta.requestId,
+      metadata: { unitCode: pkg.unit.unitCode, issuedForName, expiresAtUtc: expiresAt.toISOString() },
+    });
+
+    return {
+      packageId: pkg.id,
+      unitCode: pkg.unit.unitCode,
+      issuedForName,
+      pickupQrPayload: rawToken,
+      expiresAtUtc: expiresAt.toISOString(),
+      maxUses: 1,
+    };
+  }
+
+  /**
    * FR-PKG-006: Verify one-time QR pickup token without consuming yet (Receptionist preview).
    */
   async verifyPickupToken(

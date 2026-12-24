@@ -11,6 +11,7 @@ import type { AuthenticatedUser } from '../../common/decorators/auth.decorators'
 import { AvaraException } from '../../common/exceptions/avara.exception';
 import { ResourceScopeService } from '../../common/guards/resource-scope.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { StorageService } from '../../common/storage/storage.service';
 import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
 
@@ -24,6 +25,7 @@ export class FacilitiesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly resourceScope: ResourceScopeService,
+    private readonly storage: StorageService,
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
   ) {}
@@ -44,14 +46,38 @@ export class FacilitiesService {
     return (h ?? 0) * 60 + (m ?? 0);
   }
 
+  private formatFacility<T extends { id: string; imageObjectPath: string | null; updatedAt: Date }>(f: T) {
+    return {
+      ...f,
+      hasCustomImage: Boolean(f.imageObjectPath),
+      imageUrl: f.imageObjectPath ? `/facilities/${f.id}/image?v=${f.updatedAt.getTime()}` : null,
+    };
+  }
+
   async listFacilities(includeInactive = false) {
-    return this.prisma.facility.findMany({
+    const rows = await this.prisma.facility.findMany({
       where: includeInactive ? {} : { isActive: true },
       orderBy: { name: 'asc' },
       include: {
         area: { select: { id: true, code: true, name: true } },
       },
     });
+    return rows.map((f) => this.formatFacility(f));
+  }
+
+  async getFacilityImage(facilityId: string) {
+    const facility = await this.prisma.facility.findUnique({
+      where: { id: facilityId },
+      select: { id: true, imageBucket: true, imageObjectPath: true, imageMimeType: true },
+    });
+    if (!facility || !facility.imageBucket || !facility.imageObjectPath) {
+      throw new AvaraException('NOT_FOUND', 'Foto fasilitas tidak ditemukan.', HttpStatus.NOT_FOUND);
+    }
+    const obj = await this.storage.downloadObjectBuffer(facility.imageBucket, facility.imageObjectPath);
+    return {
+      buffer: obj.buffer,
+      contentType: facility.imageMimeType || obj.contentType,
+    };
   }
 
   async createFacility(user: AuthenticatedUser, input: CreateFacilityInput, meta: RequestMeta) {
@@ -63,6 +89,18 @@ export class FacilitiesService {
     const existing = await this.prisma.facility.findUnique({ where: { code: input.code } });
     if (existing) {
       throw new AvaraException('CONFLICT', `Fasilitas dengan kode ${input.code} sudah terdaftar.`, HttpStatus.CONFLICT);
+    }
+
+    let uploaded: { bucket: string; objectPath: string; mimeType: string } | null = null;
+    if (input.image) {
+      const res = await this.storage.uploadBase64PrivateObject({
+        bucket: this.storage.getBuckets().maintenance,
+        prefix: `facilities/${input.code.toLowerCase()}`,
+        fileName: input.image.fileName,
+        mimeType: input.image.mimeType,
+        contentBase64: input.image.contentBase64,
+      });
+      uploaded = { bucket: res.bucket, objectPath: res.objectPath, mimeType: res.mimeType };
     }
 
     const facility = await this.prisma.facility.create({
@@ -80,6 +118,9 @@ export class FacilitiesService {
         hourlyRateIdr: input.hourlyRateIdr,
         requiresApproval: input.requiresApproval,
         cancellationPolicy: input.cancellationPolicy,
+        imageBucket: uploaded?.bucket ?? null,
+        imageObjectPath: uploaded?.objectPath ?? null,
+        imageMimeType: uploaded?.mimeType ?? null,
       },
     });
 
@@ -91,10 +132,10 @@ export class FacilitiesService {
       result: AuditResult.SUCCESS,
       ipAddress: meta.ipAddress,
       requestId: meta.requestId,
-      metadata: { code: facility.code, hourlyRateIdr: facility.hourlyRateIdr },
+      metadata: { code: facility.code, hourlyRateIdr: facility.hourlyRateIdr, hasImage: Boolean(uploaded) },
     });
 
-    return facility;
+    return this.formatFacility(facility);
   }
 
   async updateFacility(
@@ -106,6 +147,29 @@ export class FacilitiesService {
     const existing = await this.prisma.facility.findUnique({ where: { id: facilityId } });
     if (!existing) {
       throw new AvaraException('NOT_FOUND', 'Fasilitas tidak ditemukan.', HttpStatus.NOT_FOUND);
+    }
+
+    let imageUpdate: {
+      imageBucket?: string | null;
+      imageObjectPath?: string | null;
+      imageMimeType?: string | null;
+    } = {};
+
+    if (input.removeImage) {
+      imageUpdate = { imageBucket: null, imageObjectPath: null, imageMimeType: null };
+    } else if (input.image) {
+      const res = await this.storage.uploadBase64PrivateObject({
+        bucket: this.storage.getBuckets().maintenance,
+        prefix: `facilities/${existing.code.toLowerCase()}`,
+        fileName: input.image.fileName,
+        mimeType: input.image.mimeType,
+        contentBase64: input.image.contentBase64,
+      });
+      imageUpdate = {
+        imageBucket: res.bucket,
+        imageObjectPath: res.objectPath,
+        imageMimeType: res.mimeType,
+      };
     }
 
     const updated = await this.prisma.facility.update({
@@ -122,6 +186,7 @@ export class FacilitiesService {
         ...(input.requiresApproval !== undefined ? { requiresApproval: input.requiresApproval } : {}),
         ...(input.cancellationPolicy !== undefined ? { cancellationPolicy: input.cancellationPolicy } : {}),
         ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+        ...imageUpdate,
       },
     });
 
@@ -133,10 +198,15 @@ export class FacilitiesService {
       result: AuditResult.SUCCESS,
       ipAddress: meta.ipAddress,
       requestId: meta.requestId,
-      metadata: { code: updated.code, hourlyRateIdr: updated.hourlyRateIdr, isActive: updated.isActive },
+      metadata: {
+        code: updated.code,
+        hourlyRateIdr: updated.hourlyRateIdr,
+        isActive: updated.isActive,
+        imageChanged: Boolean(input.image || input.removeImage),
+      },
     });
 
-    return updated;
+    return this.formatFacility(updated);
   }
 
   /**

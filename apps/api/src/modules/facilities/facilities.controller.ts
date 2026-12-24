@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Patch, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Patch, Post, Query, Req, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { BookingStatus } from '@prisma/client';
 import {
@@ -8,10 +8,11 @@ import {
   reviewFacilityBookingSchema,
   updateFacilitySchema,
 } from '@avara/shared-types';
-import type { FastifyRequest } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import {
   AuthenticatedUser,
   CurrentUser,
+  Public,
   RequirePermissions,
 } from '../../common/decorators/auth.decorators';
 import { parseOrThrow } from '../../common/validation/zod-helper';
@@ -26,6 +27,17 @@ export class FacilitiesController {
   @Get('facilities')
   listFacilities(@Query('includeInactive') includeInactive?: string) {
     return this.facilities.listFacilities(includeInactive === 'true');
+  }
+
+  @Public()
+  @Get('facilities/:id/image')
+  async getFacilityImage(@Param('id') id: string, @Res() reply: FastifyReply) {
+    const img = await this.facilities.getFacilityImage(id);
+    reply
+      .header('Content-Type', img.contentType)
+      .header('Cache-Control', 'public, max-age=300')
+      .header('Cross-Origin-Resource-Policy', 'cross-origin')
+      .send(img.buffer);
   }
 
   @RequirePermissions('facilities:manage')

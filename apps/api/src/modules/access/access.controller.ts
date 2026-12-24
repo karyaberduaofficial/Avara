@@ -104,6 +104,22 @@ export class AccessController {
     });
   }
 
+  @ApiBearerAuth()
+  @RequirePermissions('credentials:manage')
+  @Post('qr/issue-demo')
+  @HttpCode(HttpStatus.OK)
+  issueDemoQr(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: unknown,
+    @Req() req: FastifyRequest & { avaraRequestId?: string },
+  ) {
+    const parsed = parseOrThrow(issueQrSchema, body);
+    return this.accessService.issueSimulatorDemoQr(user, parsed, {
+      ipAddress: req.ip,
+      requestId: req.avaraRequestId,
+    });
+  }
+
   /**
    * Called by registered Access Controller / QR Scanner Gateway or Simulator.
    * Authenticated via registered controllerDeviceId + Redis rate limiting + atomic QR verification.

@@ -133,9 +133,15 @@ describe('Phase 5 Building Services Security & Concurrency Rules', () => {
     };
     const scope = { assertUnitAccess: vi.fn().mockResolvedValue(undefined) };
     const audit = { record: vi.fn() };
+    const storage = {
+      getBuckets: vi.fn().mockReturnValue({ maintenance: 'avara-maintenance' }),
+      uploadBase64PrivateObject: vi.fn(),
+      downloadObjectBuffer: vi.fn(),
+    };
     const svc = new FacilitiesService(
       prisma as never,
       scope as never,
+      storage as never,
       audit as never,
       { notifyUser: vi.fn() } as never,
     );

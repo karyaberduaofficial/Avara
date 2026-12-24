@@ -326,6 +326,104 @@ export class AccessService {
   }
 
   /**
+   * Authorized staff simulator helper (SIMULATED mode):
+   * Mints a short-lived one-time opaque avq_ token backed by an existing ACTIVE DYNAMIC_QR credential
+   * for the selected access point so staff can verify the QR Scanner Simulator without manual mobile switching.
+   */
+  async issueSimulatorDemoQr(user: AuthenticatedUser, input: IssueQrInput, meta: RequestMeta) {
+    const accessPoint = await this.prisma.accessPoint.findUnique({
+      where: { id: input.accessPointId },
+      include: {
+        device: { select: { id: true, integrationMode: true, lifecycleStatus: true, hasDoorSensor: true } },
+      },
+    });
+
+    if (!accessPoint || accessPoint.status !== 'ACTIVE') {
+      throw new AvaraException('NOT_FOUND', 'Access point tidak ditemukan atau tidak aktif.', HttpStatus.NOT_FOUND);
+    }
+
+    const now = new Date();
+    const credential = await this.prisma.accessCredential.findFirst({
+      where: {
+        method: AccessMethod.DYNAMIC_QR,
+        status: CredentialStatus.ACTIVE,
+        startsAt: { lte: now },
+        OR: [{ endsAt: null }, { endsAt: { gt: now } }],
+        AND: [
+          {
+            OR: [
+              { accessPointId: accessPoint.id },
+              ...(accessPoint.unitId ? [{ unitId: accessPoint.unitId, accessPointId: null }] : []),
+              ...(accessPoint.unitId === null ? [{ accessPointId: null }] : []),
+            ],
+          },
+        ],
+      },
+      include: {
+        user: { select: { id: true, fullName: true, email: true } },
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    if (!credential) {
+      throw new AvaraException(
+        'NOT_FOUND',
+        'Belum ada kredensial Dynamic QR aktif yang terdaftar untuk titik pintu ini.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    const env = getEnv();
+    const ttlSeconds = env.QR_TOKEN_DEFAULT_TTL_SECONDS;
+    const opaqueToken = `avq_${generateOpaqueToken(32)}`;
+    const tokenHash = sha256Hex(opaqueToken);
+    const expiresAt = new Date(Date.now() + ttlSeconds * 1000);
+
+    await this.prisma.qrToken.create({
+      data: {
+        credentialId: credential.id,
+        accessPointId: accessPoint.id,
+        issuedByUserId: credential.userId,
+        tokenHash,
+        purpose: input.purpose,
+        expiresAt,
+        maxUses: 1,
+        usedCount: 0,
+      },
+    });
+
+    await this.audit.record({
+      actorId: user.id,
+      action: 'ACCESS_SIMULATOR_QR_ISSUED',
+      resourceType: 'ACCESS_POINT',
+      resourceId: accessPoint.id,
+      result: AuditResult.SUCCESS,
+      ipAddress: meta.ipAddress,
+      requestId: meta.requestId,
+      metadata: {
+        accessPointCode: accessPoint.code,
+        credentialRef: credential.credentialRef,
+        credentialOwner: credential.user.fullName,
+      },
+    });
+
+    return {
+      qrPayload: opaqueToken,
+      expiresAt: expiresAt.toISOString(),
+      ttlSeconds,
+      accessPointId: accessPoint.id,
+      accessPointCode: accessPoint.code,
+      accessPointName: accessPoint.name,
+      controllerDeviceId: accessPoint.device.id,
+      credentialRef: credential.credentialRef,
+      credentialOwnerName: credential.user.fullName,
+      hasDoorSensor: accessPoint.hasDoorSensor,
+      integrationMode: accessPoint.device.integrationMode,
+      lifecycleStatus: accessPoint.device.lifecycleStatus,
+    };
+  }
+
+  /**
    * FR-ACC-005..007, FR-ACC-010, FR-ACC-013:
    * Validates Dynamic QR token using an ATOMIC SQL conditional UPDATE to prevent race conditions.
    */

@@ -272,6 +272,12 @@ export const validateVisitorSchema = z.object({
   accessPointId: z.string().uuid('accessPointId harus UUID valid'),
 });
 
+export const facilityImageUploadSchema = z.object({
+  fileName: z.string().trim().min(1).max(160),
+  mimeType: z.enum(['image/jpeg', 'image/png', 'image/webp']),
+  contentBase64: z.string().min(20),
+});
+
 export const createFacilitySchema = z.object({
   code: z
     .string()
@@ -290,10 +296,12 @@ export const createFacilitySchema = z.object({
   hourlyRateIdr: z.number().int().min(0).max(50_000_000).default(0),
   requiresApproval: z.boolean().default(false),
   cancellationPolicy: z.string().trim().min(5).max(500).default('Pembatalan gratis hingga 2 jam sebelum jadwal.'),
+  image: facilityImageUploadSchema.optional(),
 });
 
 export const updateFacilitySchema = createFacilitySchema.partial().extend({
   isActive: z.boolean().optional(),
+  removeImage: z.boolean().optional(),
 });
 
 export const createFacilityBookingSchema = z

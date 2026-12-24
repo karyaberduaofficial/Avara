@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  Copy,
   DoorOpen,
   KeyRound,
   QrCode,
@@ -9,6 +10,7 @@ import {
   RefreshCw,
   Search,
   ShieldAlert,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
@@ -96,6 +98,13 @@ export function AccessControlPanel({ user }: { user: CurrentStaffUser }) {
   // Simulator QR Scanner tester
   const [scanApId, setScanApId] = useState('');
   const [scanToken, setScanToken] = useState('');
+  const [demoQrInfo, setDemoQrInfo] = useState<{
+    qrPayload: string;
+    credentialOwnerName: string;
+    accessPointCode: string;
+    expiresAt: string;
+  } | null>(null);
+  const [demoSecondsLeft, setDemoSecondsLeft] = useState(0);
 
   // Emergency Access form
   const [emgApId, setEmgApId] = useState('');
@@ -171,6 +180,48 @@ export function AccessControlPanel({ user }: { user: CurrentStaffUser }) {
     onError: (e: Error) => notify(e.message, 'danger'),
   });
 
+  useEffect(() => {
+    if (!demoQrInfo) {
+      setDemoSecondsLeft(0);
+      return;
+    }
+    const tick = () => {
+      const rem = Math.max(0, Math.floor((new Date(demoQrInfo.expiresAt).getTime() - Date.now()) / 1000));
+      setDemoSecondsLeft(rem);
+    };
+    tick();
+    const t = window.setInterval(tick, 1000);
+    return () => window.clearInterval(t);
+  }, [demoQrInfo]);
+
+  const issueDemoQrMut = useMutation({
+    mutationFn: (accessPointId: string) =>
+      apiRequest<{
+        qrPayload: string;
+        expiresAt: string;
+        ttlSeconds: number;
+        accessPointCode: string;
+        credentialOwnerName: string;
+      }>('/access/qr/issue-demo', {
+        method: 'POST',
+        body: JSON.stringify({ accessPointId, purpose: 'RESIDENT_ENTRY' }),
+      }),
+    onSuccess: (res) => {
+      setScanToken(res.qrPayload);
+      setDemoQrInfo({
+        qrPayload: res.qrPayload,
+        credentialOwnerName: res.credentialOwnerName,
+        accessPointCode: res.accessPointCode,
+        expiresAt: res.expiresAt,
+      });
+      notify(
+        `Token Dynamic QR aktif (${res.ttlSeconds} detik) diterbitkan untuk ${res.credentialOwnerName}.`,
+        'success',
+      );
+    },
+    onError: (e: Error) => notify(e.message, 'danger'),
+  });
+
   const scanQrMut = useMutation({
     mutationFn: (payload: { token: string; accessPointId: string; controllerDeviceId: string }) =>
       apiRequest<{ honestMessage: string; progress: string }>('/access/qr/validate', {
@@ -179,6 +230,7 @@ export function AccessControlPanel({ user }: { user: CurrentStaffUser }) {
       }),
     onSuccess: (res) => {
       setScanToken('');
+      setDemoQrInfo(null);
       notify(`[${res.progress}] ${res.honestMessage}`, 'success');
       void qc.invalidateQueries({ queryKey: ['access-events'] });
     },
@@ -315,15 +367,53 @@ export function AccessControlPanel({ user }: { user: CurrentStaffUser }) {
               </select>
             </div>
             <div>
-              <label className="mb-1.5 block font-semibold text-avara-navy">Opaque QR Token</label>
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <label className="font-semibold text-avara-navy">Opaque QR Token</label>
+                {canManageCreds && (
+                  <button
+                    type="button"
+                    disabled={issueDemoQrMut.isPending || !(scanApId || defaultAp?.id)}
+                    onClick={() => issueDemoQrMut.mutate(scanApId || defaultAp?.id || '')}
+                    className="inline-flex items-center gap-1 rounded-md border border-avara-gold-border bg-avara-gold-bg px-2.5 py-1 text-[11px] font-semibold text-avara-navy transition hover:bg-avara-gold-border/50 disabled:opacity-50"
+                  >
+                    <Sparkles className="h-3 w-3 text-avara-gold" />
+                    {issueDemoQrMut.isPending ? 'Menerbitkan...' : 'Buat Token Uji (avq_...)'}
+                  </button>
+                )}
+              </div>
               <input
                 required
-                placeholder="Tempel token avq_..."
+                placeholder="Klik 'Buat Token Uji' atau tempel token avq_..."
                 value={scanToken}
                 onChange={(e) => setScanToken(e.target.value)}
                 className="avara-input h-10 w-full px-3.5 font-mono text-xs"
               />
             </div>
+            {demoQrInfo && (
+              <div className="flex items-center justify-between gap-2 rounded-inner border border-avara-gold-border bg-avara-gold-bg/60 px-3 py-2 text-[11px] text-avara-navy">
+                <div className="min-w-0">
+                  <div className="font-semibold">
+                    Pemilik: {demoQrInfo.credentialOwnerName} ({demoQrInfo.accessPointCode})
+                  </div>
+                  <div className="font-mono text-[10px] text-avara-muted">
+                    {demoSecondsLeft > 0
+                      ? `Berlaku 00:${String(demoSecondsLeft).padStart(2, '0')} · Sekali pakai`
+                      : 'Kedaluwarsa — klik Buat Token Uji lagi'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(demoQrInfo.qrPayload);
+                    notify('Token avq_ disalin ke clipboard.', 'info');
+                  }}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-md border border-avara-border bg-white px-2 py-1 text-[11px] font-semibold text-avara-navy hover:bg-avara-subtle"
+                >
+                  <Copy className="h-3 w-3" />
+                  Salin
+                </button>
+              </div>
+            )}
           </div>
 
           <button

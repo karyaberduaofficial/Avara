@@ -1,6 +1,6 @@
 import type { ApiResponse, ErrorCode } from '@avara/shared-types';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? '/api/v1';
+export const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? '/api/v1';
 
 export class ApiClientError extends Error {
   public readonly code: ErrorCode | 'NETWORK_ERROR';

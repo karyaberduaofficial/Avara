@@ -10,8 +10,8 @@
     text-rendering: optimizeLegibility;
   }
 
-  /* Native modal dialog scroll containment & refined backdrop */
-  dialog:modal {
+  /* Native modal dialog scroll containment & refined backdrop (:where keeps Tailwind max-w-* higher specificity) */
+  :where(dialog:modal) {
     overscroll-behavior: contain;
     max-height: calc(100dvh - 2rem);
     max-width: calc(100vw - 2rem);

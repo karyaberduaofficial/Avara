@@ -21,8 +21,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
-import { CommandPalette, type CommandItem } from './command-palette';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { StatusBadge } from './status-badge';
 
 export interface CurrentStaffUser {
@@ -191,9 +190,11 @@ export function AppShell({
   loggingOut: boolean;
   children: ReactNode;
 }) {
-  const [cmdOpen, setCmdOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
+  const searchBoxRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const syncOnline = () => setIsOffline(!navigator.onLine);
@@ -207,14 +208,13 @@ export function AppShell({
   }, []);
 
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setCmdOpen((prev) => !prev);
+    const onPointerDown = (e: PointerEvent) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
+        setSearchFocused(false);
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => window.removeEventListener('pointerdown', onPointerDown);
   }, []);
 
   const visibleNav = NAV_ITEMS.filter((item) => {
@@ -243,14 +243,11 @@ export function AppShell({
   });
 
   const activeNavDef = visibleNav.find((i) => i.id === activeSection) ?? visibleNav[0];
-
-  const commandItems: CommandItem[] = visibleNav.map((item) => ({
-    id: item.id,
-    label: item.label,
-    category: item.group,
-    available: item.implemented,
-    onSelect: () => onSelectSection(item.id),
-  }));
+  const matchedNav = visibleNav.filter((item) =>
+    `${item.label} ${item.group} ${item.subtitle}`
+      .toLowerCase()
+      .includes(searchQuery.trim().toLowerCase()),
+  );
 
   const renderSidebarNav = (closeOnSelect: boolean) => (
     <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4" aria-label="Navigasi Utama">
@@ -375,17 +372,63 @@ export function AppShell({
           </div>
 
           <div className="flex shrink-0 items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => setCmdOpen(true)}
-              className="hidden items-center gap-2.5 rounded-inner border border-avara-border bg-avara-canvas px-3 py-2 text-xs text-avara-muted transition hover:border-avara-border-strong hover:text-avara-navy md:flex"
-            >
-              <Search className="h-3.5 w-3.5 text-avara-gold" aria-hidden="true" />
-              <span>Navigasi cepat...</span>
-              <kbd className="rounded border border-avara-border bg-white px-1.5 py-0.5 font-mono text-[10px] text-avara-muted">
-                Ctrl+K
-              </kbd>
-            </button>
+            {/* Clean Inline Module Search (no Ctrl+K shortcut clutter) */}
+            <div ref={searchBoxRef} className="relative hidden md:block">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-avara-gold"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={searchQuery}
+                onFocus={() => setSearchFocused(true)}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setSearchFocused(true);
+                }}
+                placeholder="Cari menu atau modul..."
+                aria-label="Cari menu atau modul"
+                className="avara-input h-9 w-52 pl-8 pr-3 text-xs transition focus:w-64"
+              />
+              {searchFocused && (
+                <div className="absolute right-0 top-11 z-40 w-72 overflow-hidden rounded-xl border border-avara-border bg-white shadow-elevated">
+                  <ul className="max-h-72 divide-y divide-avara-border/50 overflow-y-auto p-1.5">
+                    {matchedNav.length === 0 ? (
+                      <li className="px-3 py-4 text-center text-xs text-avara-muted">
+                        Menu &ldquo;{searchQuery}&rdquo; tidak ditemukan.
+                      </li>
+                    ) : (
+                      matchedNav.map((item) => {
+                        const Icon = item.icon;
+                        return (
+                          <li key={item.id}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onSelectSection(item.id);
+                                setSearchQuery('');
+                                setSearchFocused(false);
+                              }}
+                              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs transition hover:bg-avara-canvas"
+                            >
+                              <Icon className="h-3.5 w-3.5 shrink-0 text-avara-gold" />
+                              <div className="min-w-0 flex-1">
+                                <div className="truncate font-semibold text-avara-navy">
+                                  {item.label}
+                                </div>
+                                <div className="truncate text-[10px] text-avara-muted">
+                                  {item.group}
+                                </div>
+                              </div>
+                            </button>
+                          </li>
+                        );
+                      })
+                    )}
+                  </ul>
+                </div>
+              )}
+            </div>
             <StatusBadge label="SIMULATED MODE" tone="info" />
           </div>
         </header>
@@ -444,8 +487,6 @@ export function AppShell({
           </aside>
         </div>
       )}
-
-      <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} items={commandItems} />
     </div>
   );
 }
