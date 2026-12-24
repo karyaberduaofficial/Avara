@@ -756,6 +756,7 @@ async function main() {
       update: {
         cameraName: cs.cameraName,
         privacyZone: cs.privacyZone,
+        streamBucket: process.env.MINIO_BUCKET_CCTV_DEMO || 'avara-cctv-demo',
         streamSourceRef: cs.streamSourceRef,
         integrationMode: IntegrationMode.DEMO_MEDIA,
       },

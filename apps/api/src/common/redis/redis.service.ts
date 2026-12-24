@@ -15,6 +15,7 @@ export class RedisService implements OnModuleDestroy {
   constructor() {
     const env = getEnv();
     this.client = new Redis(env.REDIS_URL, {
+      family: 0,
       maxRetriesPerRequest: 2,
       enableReadyCheck: true,
     });

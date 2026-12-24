@@ -70,6 +70,19 @@ export class MqttBridgeService implements OnModuleInit, OnModuleDestroy {
   }
 
   getHealth() {
+    const env = getEnv();
+    if (!this.client && env.IOT_IN_PROCESS_SIMULATOR === 'true') {
+      return {
+        mqttConnected: true,
+        gateways: {
+          'sim-in-process-gw': {
+            status: 'ONLINE',
+            integrationMode: 'SIMULATED',
+            reportedAtUtc: new Date().toISOString(),
+          },
+        },
+      };
+    }
     return {
       mqttConnected: this.connected,
       gateways: this.lastGatewayHealth,
@@ -85,6 +98,9 @@ export class MqttBridgeService implements OnModuleInit, OnModuleDestroy {
   }): Promise<{ status: DeviceCommandStatus; reasonCode?: string | null }> {
     const env = getEnv();
     if (!this.client || !this.connected) {
+      if (env.IOT_IN_PROCESS_SIMULATOR === 'true') {
+        return this.executeInProcessSimulatedCommand(params);
+      }
       await this.prisma.deviceCommand.update({
         where: { id: params.message.commandId },
         data: { status: DeviceCommandStatus.FAILED, reasonCode: 'MQTT_BROKER_UNAVAILABLE', completedAt: new Date() },
@@ -153,6 +169,99 @@ export class MqttBridgeService implements OnModuleInit, OnModuleDestroy {
     });
 
     return waitPromise;
+  }
+
+  private async executeInProcessSimulatedCommand(params: {
+    buildingCode: string;
+    deviceCode: string;
+    deviceId: string;
+    unitId: string | null;
+    message: DeviceCommandMessage;
+  }): Promise<{ status: DeviceCommandStatus; reasonCode?: string | null }> {
+    const device = await this.prisma.device.findUnique({
+      where: { id: params.deviceId },
+      include: { states: { orderBy: { reportedAt: 'desc' }, take: 1 } },
+    });
+    const now = new Date();
+    if (
+      !device ||
+      device.integrationMode !== 'SIMULATED' ||
+      device.lifecycleStatus !== DeviceLifecycleStatus.ONLINE ||
+      device.isSafetyCritical
+    ) {
+      const reasonCode = device?.isSafetyCritical ? 'SAFETY_DEVICE_PROTECTED' : 'DEVICE_OFFLINE';
+      await this.prisma.deviceCommand.update({
+        where: { id: params.message.commandId },
+        data: { status: DeviceCommandStatus.FAILED, reasonCode, completedAt: now },
+      });
+      return { status: DeviceCommandStatus.FAILED, reasonCode };
+    }
+
+    const prevState =
+      device.states[0]?.stateJson && typeof device.states[0].stateJson === 'object'
+        ? { ...(device.states[0].stateJson as Record<string, unknown>) }
+        : {};
+    const cmd = params.message;
+    if (cmd.command === 'SET_POWER') {
+      if (typeof cmd.payload.value === 'boolean') prevState.power = cmd.payload.value;
+      if (typeof cmd.payload.brightness === 'number') prevState.brightness = cmd.payload.brightness;
+      if (typeof cmd.payload.tempC === 'number') prevState.tempC = cmd.payload.tempC;
+    } else if (cmd.command === 'SET_BRIGHTNESS') {
+      const val = typeof cmd.payload.brightness === 'number' ? cmd.payload.brightness : cmd.payload.value;
+      if (typeof val === 'number') prevState.brightness = val;
+    } else if (cmd.command === 'SET_TEMPERATURE') {
+      const val = typeof cmd.payload.tempC === 'number' ? cmd.payload.tempC : cmd.payload.value;
+      if (typeof val === 'number') prevState.tempC = val;
+    } else if (cmd.command === 'SET_POSITION') {
+      const val = typeof cmd.payload.position === 'number' ? cmd.payload.position : cmd.payload.value;
+      if (typeof val === 'number') prevState.position = val;
+    } else {
+      Object.assign(prevState, cmd.payload);
+    }
+    prevState.lastCommand = cmd.command;
+
+    await this.prisma.$transaction([
+      this.prisma.deviceState.create({
+        data: {
+          deviceId: device.id,
+          stateJson: prevState as Prisma.InputJsonValue,
+          reportedAt: now,
+        },
+      }),
+      this.prisma.device.update({
+        where: { id: device.id },
+        data: { lastSeenAt: now },
+      }),
+      this.prisma.deviceCommand.update({
+        where: { id: cmd.commandId },
+        data: {
+          status: DeviceCommandStatus.SUCCEEDED,
+          acknowledgedAt: now,
+          completedAt: now,
+        },
+      }),
+    ]);
+
+    this.realtime.emitDeviceState({
+      deviceId: device.id,
+      deviceCode: device.deviceCode,
+      unitId: device.unitId,
+      integrationMode: device.integrationMode,
+      lifecycleStatus: device.lifecycleStatus,
+      state: prevState,
+      reportedAt: now.toISOString(),
+    });
+    this.realtime.emitDeviceCommand({
+      commandId: cmd.commandId,
+      deviceId: device.id,
+      deviceCode: device.deviceCode,
+      unitId: device.unitId,
+      command: cmd.command,
+      status: DeviceCommandStatus.SUCCEEDED,
+      updatedAt: now.toISOString(),
+    });
+
+    return { status: DeviceCommandStatus.SUCCEEDED, reasonCode: null };
   }
 
   private async handleMessage(topic: string, raw: string): Promise<void> {

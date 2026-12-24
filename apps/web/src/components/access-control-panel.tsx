@@ -141,7 +141,7 @@ export function AccessControlPanel({ user }: { user: CurrentStaffUser }) {
     const socket = io(origin, {
       path: '/ws/events',
       withCredentials: true,
-      transports: ['websocket', 'polling'],
+      transports: ['polling', 'websocket'],
     });
     socket.on('connect', () => setWsConnected(true));
     socket.on('disconnect', () => setWsConnected(false));

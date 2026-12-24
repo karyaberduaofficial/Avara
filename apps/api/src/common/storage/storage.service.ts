@@ -43,7 +43,7 @@ export class StorageService {
     this.client = new S3Client({
       endpoint: env.MINIO_ENDPOINT,
       region: env.MINIO_REGION,
-      forcePathStyle: true,
+      forcePathStyle: env.S3_FORCE_PATH_STYLE === 'true',
       credentials: {
         accessKeyId: env.MINIO_ROOT_USER,
         secretAccessKey: env.MINIO_ROOT_PASSWORD,

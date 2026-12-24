@@ -51,8 +51,12 @@ async function bootstrap() {
   const realtime = app.get(RealtimeService);
   realtime.attach(app.getHttpServer());
 
-  await app.listen(env.API_PORT, '0.0.0.0');
-  logger.log(`AVARA Core API listening on port ${env.API_PORT} (Swagger: /api/docs, Health: /healthz, WS: /ws/events)`);
+  const listenPort = env.PORT ?? env.API_PORT;
+  const listenHost = env.HOST || (env.NODE_ENV === 'production' ? '::' : '0.0.0.0');
+  await app.listen(listenPort, listenHost);
+  logger.log(
+    `AVARA Core API listening on ${listenHost}:${listenPort} (Swagger: /api/docs, Health: /healthz, WS: /ws/events)`,
+  );
 }
 
 void bootstrap();

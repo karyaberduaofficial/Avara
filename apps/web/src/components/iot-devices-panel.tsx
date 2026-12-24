@@ -118,7 +118,7 @@ export function IotDevicesPanel({ user }: { user: CurrentStaffUser }) {
     const socket = io(origin, {
       path: '/ws/events',
       withCredentials: true,
-      transports: ['websocket', 'polling'],
+      transports: ['polling', 'websocket'],
     });
 
     socket.on(
