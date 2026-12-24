@@ -135,8 +135,8 @@ export class AuthService {
     const refreshTokenHash = sha256Hex(refreshToken);
     const expiresAt = new Date(Date.now() + env.JWT_REFRESH_TTL_DAYS * 86_400_000);
 
-    const session = await this.prisma.$transaction(async (tx) => {
-      const created = await tx.session.create({
+    const [session] = await this.prisma.$transaction([
+      this.prisma.session.create({
         data: {
           userId: user.id,
           refreshTokenHash,
@@ -144,13 +144,12 @@ export class AuthService {
           userAgent: ctx.userAgent ?? null,
           expiresAt,
         },
-      });
-      await tx.user.update({
+      }),
+      this.prisma.user.update({
         where: { id: user.id },
         data: { lastLoginAt: new Date() },
-      });
-      return created;
-    });
+      }),
+    ]);
 
     const payload: AccessTokenPayload = {
       sub: user.id,
@@ -258,22 +257,25 @@ export class AuthService {
     const nextHash = sha256Hex(nextRefreshToken);
     const nextExpiresAt = new Date(Date.now() + env.JWT_REFRESH_TTL_DAYS * 86_400_000);
 
-    const rotatedSession = await this.prisma.$transaction(async (tx) => {
-      const created = await tx.session.create({
-        data: {
-          userId: existing.userId,
-          refreshTokenHash: nextHash,
-          ipAddress: ip,
-          userAgent: ctx.userAgent ?? existing.userAgent,
-          expiresAt: nextExpiresAt,
-        },
-      });
-      await tx.session.update({
-        where: { id: existing.id },
-        data: { revokedAt: new Date(), replacedById: created.id },
-      });
-      return created;
-    });
+    const rotatedSession = await this.prisma.$transaction(
+      async (tx) => {
+        const created = await tx.session.create({
+          data: {
+            userId: existing.userId,
+            refreshTokenHash: nextHash,
+            ipAddress: ip,
+            userAgent: ctx.userAgent ?? existing.userAgent,
+            expiresAt: nextExpiresAt,
+          },
+        });
+        await tx.session.update({
+          where: { id: existing.id },
+          data: { revokedAt: new Date(), replacedById: created.id },
+        });
+        return created;
+      },
+      { maxWait: 10_000, timeout: 15_000 },
+    );
 
     const accessToken = await this.jwtService.signAsync(
       {

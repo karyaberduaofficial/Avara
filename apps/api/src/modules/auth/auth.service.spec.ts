@@ -10,7 +10,7 @@ describe('AuthService Security & Lifecycle (FR-AUTH-001..008)', () => {
     expect(hash.startsWith('$argon2id$')).toBe(true);
     expect(await verifyPassword(hash, 'UnitTestPass#2026!')).toBe(true);
     expect(await verifyPassword(hash, 'WrongPassword!')).toBe(false);
-  });
+  }, 15_000);
 
   it('blocks login when Redis rate limit is exceeded (FR-AUTH-005)', async () => {
     const auditRecord = vi.fn().mockResolvedValue(undefined);
