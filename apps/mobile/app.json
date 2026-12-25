@@ -2,6 +2,7 @@
   "expo": {
     "name": "AVARA Living",
     "slug": "avara-living",
+    "owner": "karyaberdua.official",
     "version": "1.0.0",
     "orientation": "portrait",
     "scheme": "avara",
@@ -33,8 +34,7 @@
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.NFC"
-      ],
-      "edgeToEdgeEnabled": true
+      ]
     },
     "web": {
       "bundler": "metro",
@@ -44,6 +44,16 @@
     "plugins": [
       "expo-router",
       "expo-secure-store"
-    ]
+    ],
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "9d09c13e-251c-40bf-9a62-a054e07bbc1c"
+      }
+    }
   }
 }

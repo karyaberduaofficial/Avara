@@ -8,6 +8,7 @@
     "android": "expo start --android --port 4720",
     "ios": "expo start --ios --port 4720",
     "export:web": "expo export --platform web",
+    "eas-build-post-install": "pnpm --filter @avara/shared-types build && pnpm --filter @avara/ui-tokens build",
     "build": "tsc -p tsconfig.json --noEmit",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "tsc -p tsconfig.json --noEmit",
@@ -22,6 +23,7 @@
     "@tanstack/react-query": "^5.66.7",
     "expo": "~58.1.5",
     "expo-constants": "~58.0.16",
+    "expo-font": "~58.0.12",
     "expo-linking": "~58.0.18",
     "expo-router": "~58.1.2",
     "expo-secure-store": "~58.0.4",
@@ -31,7 +33,7 @@
     "react-native": "0.88.2",
     "react-native-safe-area-context": "5.11.1",
     "react-native-screens": "~4.31.0",
-    "react-native-web": "^0.22.0",
+    "react-native-web": "^0.21.4",
     "zod": "^3.24.2"
   },
   "devDependencies": {
