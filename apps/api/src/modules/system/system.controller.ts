@@ -61,6 +61,10 @@ export class SystemController {
         demoModeEnabled: env.DEMO_MODE_ENABLED === 'true',
       },
       demoModeEnabled: env.DEMO_MODE_ENABLED === 'true',
+      demoPassword:
+        env.DEMO_MODE_ENABLED === 'true' && env.DEMO_PUBLIC_PASSWORD
+          ? env.DEMO_PUBLIC_PASSWORD
+          : null,
       demoAccounts:
         env.DEMO_MODE_ENABLED === 'true'
           ? [

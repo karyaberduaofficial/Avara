@@ -1,7 +1,8 @@
 import type { ApiResponse, ErrorCode, OccupancyMode, RoleCode } from '@avara/shared-types';
 import { clearTokens, getAccessToken, getRefreshToken, saveTokens } from './secure-storage';
 
-const API_BASE = process.env.EXPO_PUBLIC_API_URL ?? '';
+const API_BASE =
+  process.env.EXPO_PUBLIC_API_URL || 'https://avara-api.vercel.app/api/v1';
 
 export class MobileApiError extends Error {
   public readonly code: ErrorCode | 'NETWORK_ERROR';

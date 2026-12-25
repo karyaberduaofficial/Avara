@@ -7,6 +7,7 @@
     "dev": "expo start --port 4720",
     "android": "expo start --android --port 4720",
     "ios": "expo start --ios --port 4720",
+    "export:web": "expo export --platform web",
     "build": "tsc -p tsconfig.json --noEmit",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "tsc -p tsconfig.json --noEmit",
@@ -26,9 +27,11 @@
     "expo-secure-store": "~58.0.4",
     "expo-status-bar": "~58.0.6",
     "react": "19.3.0",
+    "react-dom": "19.3.0",
     "react-native": "0.88.2",
     "react-native-safe-area-context": "5.11.1",
     "react-native-screens": "~4.31.0",
+    "react-native-web": "^0.22.0",
     "zod": "^3.24.2"
   },
   "devDependencies": {

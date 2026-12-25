@@ -36,6 +36,7 @@ const envSchema = z.object({
   BILLING_WEBHOOK_HMAC_SECRET: z.string().min(16),
   CORS_ALLOWED_ORIGINS: z.string().default(''),
   DEMO_MODE_ENABLED: z.enum(['true', 'false']).default('false'),
+  DEMO_PUBLIC_PASSWORD: z.string().optional(),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;

@@ -1,0 +1,19 @@
+{
+  "name": "AVARA Management — Smart Building Operations",
+  "short_name": "AVARA Mgmt",
+  "description": "Portal pengelola gedung & ekosistem hunian pintar AVARA Residence.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#FAF8F5",
+  "theme_color": "#0F1E36",
+  "lang": "id-ID",
+  "icons": [
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

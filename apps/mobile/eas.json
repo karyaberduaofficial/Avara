@@ -11,11 +11,19 @@
       "distribution": "internal",
       "android": {
         "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://avara-api.vercel.app/api/v1",
+        "EXPO_PUBLIC_APP_ENV": "production"
       }
     },
     "production": {
       "android": {
         "buildType": "app-bundle"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://avara-api.vercel.app/api/v1",
+        "EXPO_PUBLIC_APP_ENV": "production"
       }
     }
   }

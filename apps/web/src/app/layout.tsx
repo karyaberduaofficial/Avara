@@ -21,6 +21,8 @@ const jetbrains = JetBrains_Mono({
 export const metadata: Metadata = {
   title: 'AVARA Management — Smart Building Operations',
   description: 'Premium enterprise building operations and resident governance platform for AVARA Residence.',
+  manifest: '/manifest.webmanifest',
+  icons: { icon: '/icon-512.png', apple: '/icon-512.png' },
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

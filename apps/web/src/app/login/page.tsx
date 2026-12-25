@@ -2,7 +2,7 @@
 
 import { loginSchema } from '@avara/shared-types';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, Building2, Eye, EyeOff, Lock, ShieldCheck, Sparkles } from 'lucide-react';
+import { ArrowRight, Building2, Eye, EyeOff, Lock, ShieldCheck, Smartphone, Sparkles } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { SmartImage } from '@/components/smart-image';
@@ -306,6 +306,28 @@ export default function LoginPage() {
               </div>
             </section>
           )}
+
+          <a
+            href="https://avara-living.vercel.app"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center justify-between gap-3 rounded-card border border-avara-border bg-white/80 px-4 py-3 text-left shadow-sm transition hover:border-avara-navy hover:bg-white"
+          >
+            <div className="flex items-center gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-inner bg-avara-navy text-avara-gold-light">
+                <Smartphone className="h-4 w-4" aria-hidden="true" />
+              </div>
+              <div>
+                <p className="text-xs font-bold text-avara-navy">
+                  Buka Aplikasi Mobile · AVARA Living (PWA)
+                </p>
+                <p className="text-[11px] text-avara-muted">
+                  Akses &amp; pasang langsung di HP Android / iPhone tanpa Play Store
+                </p>
+              </div>
+            </div>
+            <ArrowRight className="h-4 w-4 shrink-0 text-avara-gold" aria-hidden="true" />
+          </a>
         </div>
       </main>
     </div>

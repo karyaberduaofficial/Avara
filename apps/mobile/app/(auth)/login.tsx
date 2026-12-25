@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { loginSchema } from '@avara/shared-types';
 import { colors, layout } from '@avara/ui-tokens';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   ImageBackground,
@@ -32,23 +32,62 @@ interface DemoAccountOption {
 
 interface AppConfigDemoPayload {
   demoModeEnabled?: boolean;
+  demoPassword?: string | null;
   demoAccounts?: DemoAccountOption[];
+}
+
+interface BeforeInstallPromptEvent {
+  preventDefault: () => void;
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
+interface WebWindowEvents {
+  addEventListener?: (name: string, cb: (event: unknown) => void) => void;
+  removeEventListener?: (name: string, cb: (event: unknown) => void) => void;
 }
 
 export default function ResidentLoginScreen() {
   const { login, demoLogin } = useAuth();
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [filledNotice, setFilledNotice] = useState<string | null>(null);
+  const [selectedAutoFillRole, setSelectedAutoFillRole] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [demoRoleBusy, setDemoRoleBusy] = useState<string | null>(null);
   const [demoTab, setDemoTab] = useState<'MOBILE' | 'WEB'>('MOBILE');
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [installedPwa, setInstalledPwa] = useState(false);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const g = globalThis as unknown as WebWindowEvents;
+    if (!g.addEventListener || !g.removeEventListener) return;
+    const onBeforeInstall = (e: unknown) => {
+      const ev = e as BeforeInstallPromptEvent;
+      ev.preventDefault?.();
+      setInstallPrompt(ev);
+    };
+    const onInstalled = () => {
+      setInstalledPwa(true);
+      setInstallPrompt(null);
+    };
+    g.addEventListener('beforeinstallprompt', onBeforeInstall);
+    g.addEventListener('appinstalled', onInstalled);
+    return () => {
+      g.removeEventListener?.('beforeinstallprompt', onBeforeInstall);
+      g.removeEventListener?.('appinstalled', onInstalled);
+    };
+  }, []);
 
   const configQuery = useQuery({
     queryKey: ['mobile-public-app-config'],
     queryFn: () => mobileApiRequest<AppConfigDemoPayload>('/app-config', { auth: false }),
-    retry: false,
+    retry: 1,
   });
 
   const handleLogin = async () => {
@@ -69,8 +108,29 @@ export default function ResidentLoginScreen() {
     }
   };
 
+  const handleAutoFillDemo = (acc: DemoAccountOption) => {
+    setErrorMsg(null);
+    setEmail(acc.email);
+    const demoPass = configQuery.data?.demoPassword ?? '';
+    if (demoPass) {
+      setPassword(demoPass);
+      setShowPassword(true);
+      setSelectedAutoFillRole(acc.role);
+      setFilledNotice(
+        `Email & kata sandi demo ${acc.label} (${acc.name}) sudah terisi otomatis. Ketuk "Masuk ke AVARA Living" di bawah.`,
+      );
+    } else {
+      setSelectedAutoFillRole(acc.role);
+      setFilledNotice(
+        `Email ${acc.email} sudah terisi. Gunakan tombol "Masuk 1-Tap" atau masukkan sandi akun.`,
+      );
+    }
+    scrollRef.current?.scrollTo({ y: 180, animated: true });
+  };
+
   const handleDemoLogin = async (role: string) => {
     setErrorMsg(null);
+    setFilledNotice(null);
     setDemoRoleBusy(role);
     try {
       await demoLogin(role);
@@ -78,6 +138,16 @@ export default function ResidentLoginScreen() {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal masuk Mode Demo.');
     } finally {
       setDemoRoleBusy(null);
+    }
+  };
+
+  const handleInstallPwa = async () => {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    const choice = await installPrompt.userChoice;
+    if (choice.outcome === 'accepted') {
+      setInstalledPwa(true);
+      setInstallPrompt(null);
     }
   };
 
@@ -92,6 +162,7 @@ export default function ResidentLoginScreen() {
         style={styles.flex}
       >
         <ScrollView
+          ref={scrollRef}
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
           bounces={false}
@@ -131,8 +202,15 @@ export default function ResidentLoginScreen() {
                 </View>
               ) : null}
 
+              {filledNotice ? (
+                <View style={styles.successBanner}>
+                  <Ionicons name="checkmark-circle" size={18} color={colors.semantic.successText} />
+                  <Text style={styles.successText}>{filledNotice}</Text>
+                </View>
+              ) : null}
+
               <View style={styles.fieldGroup}>
-                <Text style={styles.label}>Email Penghuni</Text>
+                <Text style={styles.label}>Email Akun</Text>
                 <View style={styles.inputRow}>
                   <Ionicons
                     name="mail-outline"
@@ -208,18 +286,40 @@ export default function ResidentLoginScreen() {
               <View style={styles.securityFooter}>
                 <Ionicons name="shield-checkmark" size={15} color={colors.brand.gold600} />
                 <Text style={styles.securityNote}>
-                  Sesi terenkripsi Android Keystore / iOS Keychain dengan rotasi refresh token.
+                  Sesi terenkripsi dengan rotasi refresh token & isolasi privasi 5-lapis.
                 </Text>
               </View>
             </View>
 
-            {/* Env-Gated Mode Demo — 1-Tap Login for ALL Roles on Mobile */}
-            {demoEnabled && allDemoAccounts.length > 0 ? (
+            {/* Env-Gated Mode Demo — Auto-Fill Email & Password + 1-Tap Login for ALL 8 Roles */}
+            {configQuery.isLoading ? (
+              <View style={styles.demoCard}>
+                <View style={styles.demoTitleRow}>
+                  <ActivityIndicator size="small" color={colors.brand.gold600} />
+                  <Text style={styles.demoSubNote}>Memuat daftar akun Mode Demo (8 Role)...</Text>
+                </View>
+              </View>
+            ) : configQuery.isError ? (
+              <View style={styles.demoCard}>
+                <View style={styles.demoHeaderRow}>
+                  <View style={styles.demoTitleRow}>
+                    <Ionicons name="cloud-offline-outline" size={16} color={colors.semantic.dangerText} />
+                    <Text style={styles.demoOverline}>KONEKSI SERVER DEMO</Text>
+                  </View>
+                  <Pressable onPress={() => void configQuery.refetch()} style={styles.retryChip}>
+                    <Text style={styles.retryChipText}>Muat Ulang</Text>
+                  </Pressable>
+                </View>
+                <Text style={styles.demoSubNote}>
+                  Tidak dapat memuat Mode Demo. Pastikan HP terhubung internet lalu ketuk Muat Ulang.
+                </Text>
+              </View>
+            ) : demoEnabled && allDemoAccounts.length > 0 ? (
               <View style={styles.demoCard}>
                 <View style={styles.demoHeaderRow}>
                   <View style={styles.demoTitleRow}>
                     <Ionicons name="sparkles" size={15} color={colors.brand.gold600} />
-                    <Text style={styles.demoOverline}>MODE DEMO · MASUK 1-TAP</Text>
+                    <Text style={styles.demoOverline}>MODE DEMO · 8 ROLE OTOMATIS</Text>
                   </View>
                   <View style={styles.demoToggle}>
                     <Pressable
@@ -248,38 +348,88 @@ export default function ResidentLoginScreen() {
                   </View>
                 </View>
 
+                <Text style={styles.demoSubNote}>
+                  Pilih <Text style={{ fontWeight: '800', color: colors.brand.navy900 }}>Isi Email &amp; Sandi</Text>{' '}
+                  untuk mengisi form otomatis, atau <Text style={{ fontWeight: '800', color: colors.brand.navy900 }}>Masuk 1-Tap</Text>{' '}
+                  untuk langsung membuka aplikasi.
+                </Text>
+
                 <View style={styles.demoList}>
                   {filteredDemo.map((acc) => {
                     const busy = demoRoleBusy === acc.role;
+                    const isFilled = selectedAutoFillRole === acc.role;
                     return (
-                      <Pressable
+                      <View
                         key={acc.role}
-                        accessibilityRole="button"
-                        disabled={submitting || Boolean(demoRoleBusy)}
-                        onPress={() => void handleDemoLogin(acc.role)}
-                        style={({ pressed }) => [
-                          styles.demoRoleBtn,
-                          pressed && styles.pressed,
-                          (submitting || Boolean(demoRoleBusy)) && styles.disabled,
-                        ]}
+                        style={[styles.demoRoleCard, isFilled && styles.demoRoleCardActive]}
                       >
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.demoRoleLabel}>
-                            {busy ? 'Memasuki sesi...' : acc.label}
-                          </Text>
-                          <Text style={styles.demoRoleSub} numberOfLines={1}>
+                        <View style={styles.demoRoleInfo}>
+                          <Text style={styles.demoRoleLabel}>{acc.label}</Text>
+                          <Text style={styles.demoRoleEmail}>{acc.email}</Text>
+                          <Text style={styles.demoRoleSub} numberOfLines={2}>
                             {acc.name} · {acc.subtitle}
                           </Text>
                         </View>
-                        {busy ? (
-                          <ActivityIndicator size="small" color={colors.brand.navy900} />
-                        ) : (
-                          <Ionicons name="arrow-forward-circle" size={22} color={colors.brand.gold600} />
-                        )}
-                      </Pressable>
+
+                        <View style={styles.demoActionRow}>
+                          <Pressable
+                            accessibilityRole="button"
+                            disabled={submitting || Boolean(demoRoleBusy)}
+                            onPress={() => handleAutoFillDemo(acc)}
+                            style={({ pressed }) => [
+                              styles.autoFillBtn,
+                              pressed && styles.pressed,
+                            ]}
+                          >
+                            <Ionicons name="key-outline" size={14} color={colors.brand.navy900} />
+                            <Text style={styles.autoFillBtnText}>Isi Email &amp; Sandi</Text>
+                          </Pressable>
+
+                          <Pressable
+                            accessibilityRole="button"
+                            disabled={submitting || Boolean(demoRoleBusy)}
+                            onPress={() => void handleDemoLogin(acc.role)}
+                            style={({ pressed }) => [
+                              styles.quickEnterBtn,
+                              pressed && styles.pressed,
+                              (submitting || Boolean(demoRoleBusy)) && styles.disabled,
+                            ]}
+                          >
+                            {busy ? (
+                              <ActivityIndicator size="small" color="#FFFFFF" />
+                            ) : (
+                              <>
+                                <Text style={styles.quickEnterBtnText}>Masuk 1-Tap</Text>
+                                <Ionicons name="arrow-forward" size={14} color={colors.brand.gold200} />
+                              </>
+                            )}
+                          </Pressable>
+                        </View>
+                      </View>
                     );
                   })}
                 </View>
+              </View>
+            ) : null}
+
+            {/* Free Installable PWA Prompt (Android & iOS — No Play Store / App Store Needed) */}
+            {Platform.OS === 'web' && !installedPwa ? (
+              <View style={styles.installCard}>
+                <View style={styles.demoTitleRow}>
+                  <Ionicons name="phone-portrait-outline" size={16} color={colors.brand.gold600} />
+                  <Text style={styles.demoOverline}>PASANG DI HP TANPA PLAY STORE</Text>
+                </View>
+                <Text style={styles.demoSubNote}>
+                  Akses bebas sebagai aplikasi di layar utama HP Anda (Android &amp; iPhone):
+                  {'\n'}• <Text style={{ fontWeight: '700' }}>Android Chrome:</Text> Ketuk tombol di bawah atau menu ⋮ → &quot;Tambahkan ke layar utama / Install app&quot;.
+                  {'\n'}• <Text style={{ fontWeight: '700' }}>iPhone Safari:</Text> Ketuk ikon Bagikan (↑) → &quot;Tambah ke Layar Utama&quot;.
+                </Text>
+                {installPrompt ? (
+                  <Pressable onPress={() => void handleInstallPwa()} style={styles.installBtn}>
+                    <Ionicons name="download-outline" size={16} color="#FFFFFF" />
+                    <Text style={styles.installBtnText}>Install AVARA Living Sekarang</Text>
+                  </Pressable>
+                ) : null}
               </View>
             ) : null}
           </View>
@@ -293,12 +443,12 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.neutral.canvas },
   flex: { flex: 1 },
   scrollContent: { flexGrow: 1, paddingBottom: 36 },
-  heroImage: { width: '100%', height: 290 },
+  heroImage: { width: '100%', height: 280 },
   heroScrim: {
     flex: 1,
     backgroundColor: 'rgba(9, 19, 37, 0.68)',
     paddingHorizontal: layout.spacing.xl,
-    paddingTop: Platform.OS === 'ios' ? 54 : 38,
+    paddingTop: Platform.OS === 'ios' ? 54 : 36,
     paddingBottom: 42,
     justifyContent: 'space-between',
   },
@@ -316,7 +466,7 @@ const styles = StyleSheet.create({
   brandTag: { color: colors.brand.gold100, fontSize: 13, fontWeight: '800', letterSpacing: 2.2 },
   brandSub: { color: '#CBD5E1', fontSize: 11, fontWeight: '500', marginTop: 1 },
   heroCopy: { gap: 6 },
-  heroTitle: { color: '#FFFFFF', fontSize: 23, fontWeight: '800', lineHeight: 30 },
+  heroTitle: { color: '#FFFFFF', fontSize: 22, fontWeight: '800', lineHeight: 29 },
   heroSub: { color: 'rgba(226, 232, 240, 0.9)', fontSize: 13, lineHeight: 19 },
   formWrap: { paddingHorizontal: layout.spacing.lg, marginTop: -24, gap: 14 },
   formCard: {
@@ -350,6 +500,17 @@ const styles = StyleSheet.create({
     padding: layout.spacing.md,
   },
   errorText: { flex: 1, color: colors.semantic.dangerText, fontSize: 12, fontWeight: '600' },
+  successBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: colors.semantic.successBg,
+    borderColor: colors.semantic.successBorder,
+    borderWidth: 1,
+    borderRadius: layout.radius.md,
+    padding: layout.spacing.md,
+  },
+  successText: { flex: 1, color: colors.semantic.successText, fontSize: 12, fontWeight: '600', lineHeight: 17 },
   fieldGroup: { gap: 6 },
   label: { color: colors.brand.navy900, fontSize: 12, fontWeight: '700' },
   inputRow: {
@@ -411,6 +572,14 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 12,
   },
+  installCard: {
+    backgroundColor: colors.neutral.surface,
+    borderColor: colors.neutral.border,
+    borderWidth: 1,
+    borderRadius: layout.radius.xl,
+    padding: 16,
+    gap: 10,
+  },
   demoHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -425,6 +594,11 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 1.1,
   },
+  demoSubNote: {
+    fontSize: 12,
+    lineHeight: 18,
+    color: colors.neutral.textSecondary,
+  },
   demoToggle: {
     flexDirection: 'row',
     backgroundColor: colors.neutral.canvas,
@@ -437,19 +611,66 @@ const styles = StyleSheet.create({
   demoTabActive: { backgroundColor: colors.brand.navy900 },
   demoTabText: { fontSize: 11, fontWeight: '700', color: colors.neutral.textSecondary },
   demoTabTextActive: { color: '#FFFFFF' },
-  demoList: { gap: 8 },
-  demoRoleBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  demoList: { gap: 10 },
+  demoRoleCard: {
     gap: 10,
-    minHeight: 52,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    padding: 12,
     borderRadius: layout.radius.md,
     borderWidth: 1,
     borderColor: colors.neutral.border,
     backgroundColor: colors.neutral.canvas,
   },
+  demoRoleCardActive: {
+    borderColor: colors.brand.gold500,
+    backgroundColor: '#FFFDF8',
+  },
+  demoRoleInfo: { gap: 2 },
   demoRoleLabel: { color: colors.brand.navy900, fontSize: 13, fontWeight: '800' },
-  demoRoleSub: { color: colors.neutral.textSecondary, fontSize: 11, marginTop: 1 },
+  demoRoleEmail: { color: colors.brand.gold600, fontSize: 11, fontWeight: '700' },
+  demoRoleSub: { color: colors.neutral.textSecondary, fontSize: 11, lineHeight: 16 },
+  demoActionRow: { flexDirection: 'row', gap: 8 },
+  autoFillBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 40,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.brand.gold200,
+    backgroundColor: colors.brand.gold100,
+  },
+  autoFillBtnText: { color: colors.brand.navy900, fontSize: 11, fontWeight: '800' },
+  quickEnterBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 40,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    backgroundColor: colors.brand.navy900,
+  },
+  quickEnterBtnText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
+  retryChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    backgroundColor: colors.brand.navy900,
+  },
+  retryChipText: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' },
+  installBtn: {
+    minHeight: 44,
+    borderRadius: layout.radius.md,
+    backgroundColor: colors.brand.navy900,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+  },
+  installBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
 });
