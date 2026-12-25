@@ -8,7 +8,7 @@ let readyFastifyPromise: Promise<FastifyInstance> | null = null;
 async function getReadyFastify(): Promise<FastifyInstance> {
   if (!readyFastifyPromise) {
     readyFastifyPromise = (async () => {
-      const app = await createAvaraApp({ attachRealtime: false, enableSwagger: true });
+      const app = await createAvaraApp({ attachRealtime: false, enableSwagger: false });
       await app.init();
       const fastify = app.getHttpAdapter().getInstance();
       await fastify.ready();
