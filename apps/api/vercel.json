@@ -4,7 +4,8 @@
   "buildCommand": "cd ../.. && pnpm --filter @avara/shared-types build && pnpm --filter @avara/api prisma:generate && pnpm --filter @avara/api build",
   "functions": {
     "api/index.js": {
-      "includeFiles": "dist/**"
+      "includeFiles": "dist/**",
+      "maxDuration": 30
     }
   },
   "rewrites": [
