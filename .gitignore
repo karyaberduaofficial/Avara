@@ -35,6 +35,7 @@ Dockerfile*
 
 # 4. Standard Dependencies, Build Artifacts & OS Files
 node_modules/
+.vercel/
 .pnpm-store/
 .turbo/
 dist/

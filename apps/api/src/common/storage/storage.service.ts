@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { get as blobGet, issueSignedToken, presignUrl, put as blobPut } from '@vercel/blob';
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { getEnv } from '../../config/env';
 import { AvaraException } from '../exceptions/avara.exception';
@@ -22,13 +23,26 @@ const ALLOWED_MIME_LIMITS: Record<string, number> = {
 };
 
 /**
- * Private S3-compatible MinIO Object Storage Service.
- * All buckets remain strictly PRIVATE; read access is only granted via short-lived presigned URLs.
+ * Private Object Storage Service.
+ * Supports both S3-compatible private buckets (MinIO / Railway Bucket / R2) and
+ * Vercel Private Blob Store (when BLOB_READ_WRITE_TOKEN is configured).
+ * All objects remain strictly PRIVATE; read access is only granted via short-lived presigned URLs.
  */
 @Injectable()
 export class StorageService {
   private readonly logger = new Logger(StorageService.name);
   private client: S3Client | null = null;
+
+  private useVercelBlob(): boolean {
+    const env = getEnv();
+    return Boolean(env.BLOB_READ_WRITE_TOKEN) && !(env.MINIO_ROOT_USER && env.MINIO_ROOT_PASSWORD);
+  }
+
+  private blobPathname(bucket: string, objectPath: string): string {
+    const cleanBucket = bucket.replace(/^\/+|\/+$/g, '');
+    const cleanKey = objectPath.replace(/^\/+/, '');
+    return `${cleanBucket}/${cleanKey}`;
+  }
 
   private getClient(): S3Client {
     if (this.client) return this.client;
@@ -95,6 +109,36 @@ export class StorageService {
     const objectPath = `${params.prefix}/${Date.now()}_${uniquePart}_${safeName}`;
     const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
 
+    if (this.useVercelBlob()) {
+      const env = getEnv();
+      const pathname = this.blobPathname(params.bucket, objectPath);
+      try {
+        await blobPut(pathname, buffer, {
+          access: 'private',
+          contentType: params.mimeType,
+          addRandomSuffix: false,
+          allowOverwrite: true,
+          token: env.BLOB_READ_WRITE_TOKEN,
+        });
+      } catch (err) {
+        this.logger.error(
+          `Failed uploading private blob ${pathname}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        throw new AvaraException(
+          'STORAGE_UPLOAD_FAILED',
+          'Gagal menyimpan lampiran ke private storage.',
+          HttpStatus.SERVICE_UNAVAILABLE,
+        );
+      }
+      return {
+        bucket: params.bucket,
+        objectPath,
+        mimeType: params.mimeType,
+        sizeBytes: buffer.length,
+        sha256,
+      };
+    }
+
     const s3 = this.getClient();
     try {
       await s3.send(
@@ -107,7 +151,9 @@ export class StorageService {
         }),
       );
     } catch (err) {
-      this.logger.error(`Failed uploading object to ${params.bucket}/${objectPath}: ${err instanceof Error ? err.message : String(err)}`);
+      this.logger.error(
+        `Failed uploading object to ${params.bucket}/${objectPath}: ${err instanceof Error ? err.message : String(err)}`,
+      );
       throw new AvaraException(
         'STORAGE_UPLOAD_FAILED',
         'Gagal menyimpan lampiran ke private storage.',
@@ -130,6 +176,25 @@ export class StorageService {
   }> {
     const env = getEnv();
     const expiresInSeconds = Math.min(3600, Math.max(30, ttlSeconds ?? env.SIGNED_URL_TTL_SECONDS));
+
+    if (this.useVercelBlob()) {
+      const pathname = this.blobPathname(bucket, objectPath);
+      const validUntil = Date.now() + expiresInSeconds * 1000;
+      const signedToken = await issueSignedToken({
+        pathname,
+        operations: ['get'],
+        validUntil,
+        token: env.BLOB_READ_WRITE_TOKEN,
+      });
+      const { presignedUrl } = await presignUrl(signedToken, {
+        operation: 'get',
+        pathname,
+        access: 'private',
+        validUntil,
+      });
+      return { url: presignedUrl, expiresInSeconds };
+    }
+
     const s3 = this.getClient();
     const url = await getSignedUrl(
       s3,
@@ -143,6 +208,41 @@ export class StorageService {
     buffer: Buffer;
     contentType: string;
   }> {
+    if (this.useVercelBlob()) {
+      const env = getEnv();
+      const pathname = this.blobPathname(bucket, objectPath);
+      try {
+        const result = await blobGet(pathname, {
+          access: 'private',
+          token: env.BLOB_READ_WRITE_TOKEN,
+        });
+        if (!result || result.statusCode !== 200 || !result.stream) {
+          throw new AvaraException('NOT_FOUND', 'File gambar tidak ditemukan.', HttpStatus.NOT_FOUND);
+        }
+        const reader = result.stream.getReader();
+        const chunks: Uint8Array[] = [];
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) chunks.push(value);
+        }
+        const buffer = Buffer.concat(chunks);
+        if (buffer.length === 0) {
+          throw new AvaraException('NOT_FOUND', 'File gambar tidak ditemukan.', HttpStatus.NOT_FOUND);
+        }
+        return {
+          buffer,
+          contentType: result.blob.contentType || 'image/jpeg',
+        };
+      } catch (err) {
+        if (err instanceof AvaraException) throw err;
+        this.logger.warn(
+          `Failed downloading private blob ${pathname}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        throw new AvaraException('NOT_FOUND', 'File gambar tidak tersedia di storage.', HttpStatus.NOT_FOUND);
+      }
+    }
+
     const s3 = this.getClient();
     try {
       const response = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: objectPath }));
@@ -156,7 +256,9 @@ export class StorageService {
       };
     } catch (err) {
       if (err instanceof AvaraException) throw err;
-      this.logger.warn(`Failed downloading object ${bucket}/${objectPath}: ${err instanceof Error ? err.message : String(err)}`);
+      this.logger.warn(
+        `Failed downloading object ${bucket}/${objectPath}: ${err instanceof Error ? err.message : String(err)}`,
+      );
       throw new AvaraException('NOT_FOUND', 'File gambar tidak tersedia di storage.', HttpStatus.NOT_FOUND);
     }
   }
