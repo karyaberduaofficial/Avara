@@ -8,11 +8,6 @@
     "scheme": "avara",
     "userInterfaceStyle": "light",
     "icon": "./assets/icon.png",
-    "splash": {
-      "image": "./assets/splash.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#0F1E36"
-    },
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "id.karyaberdua.avara.living",
@@ -43,7 +38,16 @@
     },
     "plugins": [
       "expo-router",
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#0F1E36"
+        }
+      ]
     ],
     "extra": {
       "router": {
