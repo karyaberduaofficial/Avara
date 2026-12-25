@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "installCommand": "cd ../.. && pnpm install --frozen-lockfile",
+  "installCommand": "cd ../.. && pnpm install --frozen-lockfile --prod=false",
   "buildCommand": "cd ../.. && pnpm --filter @avara/shared-types build && pnpm --filter @avara/api prisma:generate && pnpm --filter @avara/api build",
   "functions": {
     "api/index.js": {
