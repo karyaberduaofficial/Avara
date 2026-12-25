@@ -2,7 +2,17 @@
 
 import { loginSchema } from '@avara/shared-types';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, Building2, Eye, EyeOff, Lock, ShieldCheck, Smartphone, Sparkles } from 'lucide-react';
+import {
+  ArrowRight,
+  Building2,
+  Download,
+  Eye,
+  EyeOff,
+  Lock,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
+} from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { SmartImage } from '@/components/smart-image';
@@ -307,27 +317,51 @@ export default function LoginPage() {
             </section>
           )}
 
-          <a
-            href="https://avara-living.vercel.app"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center justify-between gap-3 rounded-card border border-avara-border bg-white/80 px-4 py-3 text-left shadow-sm transition hover:border-avara-navy hover:bg-white"
-          >
-            <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-inner bg-avara-navy text-avara-gold-light">
-                <Smartphone className="h-4 w-4" aria-hidden="true" />
+          <div className="avara-surface space-y-2.5 p-4">
+            <a
+              href="https://avara-living.vercel.app"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center justify-between gap-3 rounded-inner border border-avara-border bg-avara-canvas px-3.5 py-2.5 text-left transition hover:border-avara-navy hover:bg-white"
+            >
+              <div className="flex items-center gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-inner bg-avara-navy text-avara-gold-light">
+                  <Smartphone className="h-4 w-4" aria-hidden="true" />
+                </div>
+                <div>
+                  <p className="text-xs font-bold text-avara-navy">
+                    Buka AVARA Living · Mobile PWA
+                  </p>
+                  <p className="text-[11px] text-avara-muted">
+                    Pasang instan di Android &amp; iPhone langsung dari browser
+                  </p>
+                </div>
               </div>
-              <div>
-                <p className="text-xs font-bold text-avara-navy">
-                  Buka Aplikasi Mobile · AVARA Living (PWA)
-                </p>
-                <p className="text-[11px] text-avara-muted">
-                  Akses &amp; pasang langsung di HP Android / iPhone tanpa Play Store
-                </p>
+              <ArrowRight className="h-4 w-4 shrink-0 text-avara-gold" aria-hidden="true" />
+            </a>
+
+            <a
+              href="https://github.com/karyaberduaofficial/Avara/releases/latest/download/AVARA-Living.apk"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center justify-between gap-3 rounded-inner border border-avara-gold-accent/40 bg-avara-gold-bg/60 px-3.5 py-2.5 text-left transition hover:border-avara-navy hover:bg-avara-gold-bg"
+            >
+              <div className="flex items-center gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-inner bg-avara-gold text-white">
+                  <Download className="h-4 w-4" aria-hidden="true" />
+                </div>
+                <div>
+                  <p className="text-xs font-bold text-avara-navy">
+                    Unduh APK Android · AVARA Living v1.0.0
+                  </p>
+                  <p className="text-[11px] text-avara-muted">
+                    Aplikasi Android native (.APK) gratis tanpa Google Play Store
+                  </p>
+                </div>
               </div>
-            </div>
-            <ArrowRight className="h-4 w-4 shrink-0 text-avara-gold" aria-hidden="true" />
-          </a>
+              <ArrowRight className="h-4 w-4 shrink-0 text-avara-navy" aria-hidden="true" />
+            </a>
+          </div>
         </div>
       </main>
     </div>

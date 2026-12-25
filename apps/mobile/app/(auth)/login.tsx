@@ -7,6 +7,7 @@ import {
   ActivityIndicator,
   ImageBackground,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -20,6 +21,8 @@ import { useAuth } from '../../src/context/auth-context';
 import { mobileApiRequest } from '../../src/lib/api';
 
 const HERO_RESIDENCE_IMG = require('../../assets/images/hero-residence.jpg');
+const ANDROID_APK_DOWNLOAD_URL =
+  'https://github.com/karyaberduaofficial/Avara/releases/latest/download/AVARA-Living.apk';
 
 interface DemoAccountOption {
   role: string;
@@ -412,7 +415,7 @@ export default function ResidentLoginScreen() {
               </View>
             ) : null}
 
-            {/* Free Installable PWA Prompt (Android & iOS — No Play Store / App Store Needed) */}
+            {/* Free Installable PWA & Native Android APK (No Play Store Needed) */}
             {Platform.OS === 'web' && !installedPwa ? (
               <View style={styles.installCard}>
                 <View style={styles.demoTitleRow}>
@@ -420,16 +423,31 @@ export default function ResidentLoginScreen() {
                   <Text style={styles.demoOverline}>PASANG DI HP TANPA PLAY STORE</Text>
                 </View>
                 <Text style={styles.demoSubNote}>
-                  Akses bebas sebagai aplikasi di layar utama HP Anda (Android &amp; iPhone):
-                  {'\n'}• <Text style={{ fontWeight: '700' }}>Android Chrome:</Text> Ketuk tombol di bawah atau menu ⋮ → &quot;Tambahkan ke layar utama / Install app&quot;.
-                  {'\n'}• <Text style={{ fontWeight: '700' }}>iPhone Safari:</Text> Ketuk ikon Bagikan (↑) → &quot;Tambah ke Layar Utama&quot;.
+                  Pilih cara paling nyaman untuk mengakses AVARA Living di HP Anda:
+                  {'\n'}• <Text style={{ fontWeight: '700' }}>Native Android (.APK):</Text> Unduh langsung aplikasi Android asli via tombol di bawah.
+                  {'\n'}• <Text style={{ fontWeight: '700' }}>Android Chrome (PWA):</Text> Menu ⋮ → &quot;Tambahkan ke layar utama / Install app&quot;.
+                  {'\n'}• <Text style={{ fontWeight: '700' }}>iPhone Safari (PWA):</Text> Ikon Bagikan (↑) → &quot;Tambah ke Layar Utama&quot;.
                 </Text>
-                {installPrompt ? (
-                  <Pressable onPress={() => void handleInstallPwa()} style={styles.installBtn}>
+                <View style={styles.installBtnStack}>
+                  <Pressable
+                    accessibilityRole="link"
+                    onPress={() => void Linking.openURL(ANDROID_APK_DOWNLOAD_URL)}
+                    style={({ pressed }) => [styles.apkBtn, pressed && styles.pressed]}
+                  >
+                    <Ionicons name="logo-android" size={17} color={colors.brand.gold200} />
+                    <Text style={styles.apkBtnText}>Unduh APK Android (v1.0.0 · Gratis)</Text>
                     <Ionicons name="download-outline" size={16} color="#FFFFFF" />
-                    <Text style={styles.installBtnText}>Install AVARA Living Sekarang</Text>
                   </Pressable>
-                ) : null}
+                  {installPrompt ? (
+                    <Pressable
+                      onPress={() => void handleInstallPwa()}
+                      style={({ pressed }) => [styles.installBtn, pressed && styles.pressed]}
+                    >
+                      <Ionicons name="add-circle-outline" size={16} color={colors.brand.navy900} />
+                      <Text style={styles.installBtnText}>Pasang Web App (PWA) ke Layar Utama</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
               </View>
             ) : null}
           </View>
@@ -662,8 +680,12 @@ const styles = StyleSheet.create({
     backgroundColor: colors.brand.navy900,
   },
   retryChipText: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' },
-  installBtn: {
-    minHeight: 44,
+  installBtnStack: {
+    gap: 8,
+    marginTop: 2,
+  },
+  apkBtn: {
+    minHeight: 46,
     borderRadius: layout.radius.md,
     backgroundColor: colors.brand.navy900,
     flexDirection: 'row',
@@ -672,5 +694,18 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 14,
   },
-  installBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
+  apkBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
+  installBtn: {
+    minHeight: 44,
+    borderRadius: layout.radius.md,
+    borderWidth: 1,
+    borderColor: colors.brand.gold200,
+    backgroundColor: colors.brand.gold100,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+  },
+  installBtnText: { color: colors.brand.navy900, fontSize: 13, fontWeight: '700' },
 });
