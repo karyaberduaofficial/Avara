@@ -3,7 +3,7 @@
     "name": "AVARA Living",
     "slug": "avara-living",
     "owner": "karyaberdua.official",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "scheme": "avara",
     "userInterfaceStyle": "light",
@@ -11,7 +11,7 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "id.karyaberdua.avara.living",
-      "buildNumber": "1",
+      "buildNumber": "2",
       "infoPlist": {
         "NSCameraUsageDescription": "Kamera digunakan saat Anda memindai QR akses pintu, verifikasi paket, atau melampirkan bukti tiket maintenance.",
         "NFCReaderUsageDescription": "NFC digunakan untuk membaca kartu akses gedung yang kompatibel sesuai kebijakan AVARA Residence.",
@@ -21,7 +21,7 @@
     },
     "android": {
       "package": "id.karyaberdua.avara.living",
-      "versionCode": 1,
+      "versionCode": 2,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0F1E36"

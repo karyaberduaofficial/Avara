@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { colors, layout } from '@avara/ui-tokens';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { mobileApiRequest } from '../../src/lib/api';
+import { LIVE_SYNC_INTERVAL_MS, useScreenLiveSync } from '../../src/lib/use-live-sync';
 
 const IMG_HERO = require('../../assets/images/hero-residence.jpg');
 const IMG_MEETING = require('../../assets/images/facility-meeting.jpg');
@@ -161,7 +162,7 @@ const MAINT_CATS = ['HVAC / AC', 'Plumbing', 'Electrical', 'Smart Lock / IoT'];
 
 function facilityImageFor(f: FacilityItem) {
   if (f.imageUrl) {
-    const apiBase = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:4710/api/v1';
+    const apiBase = process.env.EXPO_PUBLIC_API_URL || 'https://avara-api.vercel.app/api/v1';
     const uri = f.imageUrl.startsWith('http') ? f.imageUrl : `${apiBase}${f.imageUrl}`;
     return { uri };
   }
@@ -244,8 +245,16 @@ export default function ServicesTabScreen() {
   const [incDesc, setIncDesc] = useState('');
 
   const [busy, setBusy] = useState(false);
+  const inFlightRef = useRef(false);
+  const selectedUnitIdRef = useRef('');
 
-  const loadAll = useCallback(async () => {
+  useEffect(() => {
+    selectedUnitIdRef.current = selectedUnitId;
+  }, [selectedUnitId]);
+
+  const loadAll = useCallback(async (silent = false) => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     try {
       const [
         uRes,
@@ -284,7 +293,8 @@ export default function ServicesTabScreen() {
         mobileApiRequest<MobileInvoiceItem[]>('/billing/invoices').catch(() => []),
       ]);
 
-      if (uRes.length > 0 && !selectedUnitId) {
+      if (uRes.length > 0 && !selectedUnitIdRef.current) {
+        selectedUnitIdRef.current = uRes[0]!.unit.id;
         setSelectedUnitId(uRes[0]!.unit.id);
       }
       setPackages(pkgRes);
@@ -301,14 +311,31 @@ export default function ServicesTabScreen() {
       setInvoices(invRes);
       if (cfgRes.emergency) setEmergencyConfig(cfgRes.emergency);
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      inFlightRef.current = false;
+      if (!silent) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [selectedUnitId]);
+  }, []);
+
+  const { isActive } = useScreenLiveSync(
+    useCallback(() => {
+      void loadAll(true);
+    }, [loadAll]),
+  );
 
   useEffect(() => {
-    void loadAll();
+    void loadAll(false);
   }, [loadAll]);
+
+  useEffect(() => {
+    if (!isActive) return;
+    const timer = setInterval(() => {
+      void loadAll(true);
+    }, LIVE_SYNC_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [isActive, loadAll]);
 
   async function handleIssuePickupQr(packageId: string) {
     setBusy(true);

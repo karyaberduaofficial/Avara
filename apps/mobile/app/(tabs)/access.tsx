@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { colors, DOOR_PROGRESS_LABELS, INTEGRATION_MODE_BADGES, layout } from '@avara/ui-tokens';
 import type { DoorCommandProgress } from '@avara/shared-types';
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { mobileApiRequest } from '../../src/lib/api';
+import { useScreenLiveSync } from '../../src/lib/use-live-sync';
 
 interface AccessPointItem {
   id: string;
@@ -58,20 +59,30 @@ interface AccessEventItem {
 
 export default function AccessTabScreen() {
   const qc = useQueryClient();
+  const [manualRefreshing, setManualRefreshing] = useState(false);
   const [selectedApId, setSelectedApId] = useState<string | null>(null);
   const [issuedQr, setIssuedQr] = useState<IssuedQrResponse | null>(null);
   const [secondsLeft, setSecondsLeft] = useState(0);
   const [scanResult, setScanResult] = useState<ValidateQrResponse | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const { refetchInterval } = useScreenLiveSync(
+    useCallback(() => {
+      void qc.invalidateQueries({ queryKey: ['mobile-access-points'] });
+      void qc.invalidateQueries({ queryKey: ['mobile-access-events'] });
+    }, [qc]),
+  );
+
   const pointsQuery = useQuery({
     queryKey: ['mobile-access-points'],
     queryFn: () => mobileApiRequest<AccessPointItem[]>('/access/points'),
+    refetchInterval,
   });
 
   const eventsQuery = useQuery({
     queryKey: ['mobile-access-events'],
     queryFn: () => mobileApiRequest<AccessEventItem[]>('/access/events?limit=10'),
+    refetchInterval,
   });
 
   const activeAp =
@@ -143,10 +154,14 @@ export default function AccessTabScreen() {
         contentContainerStyle={styles.container}
         refreshControl={
           <RefreshControl
-            refreshing={pointsQuery.isFetching || eventsQuery.isFetching}
-            onRefresh={() => {
-              void pointsQuery.refetch();
-              void eventsQuery.refetch();
+            refreshing={manualRefreshing}
+            onRefresh={async () => {
+              setManualRefreshing(true);
+              try {
+                await Promise.all([pointsQuery.refetch(), eventsQuery.refetch()]);
+              } finally {
+                setManualRefreshing(false);
+              }
             }}
           />
         }

@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import type { RoleCode } from '@avara/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { colors, layout } from '@avara/ui-tokens';
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -17,6 +17,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../../src/context/auth-context';
 import { mobileApiRequest } from '../../src/lib/api';
+import { useScreenLiveSync } from '../../src/lib/use-live-sync';
 
 interface ResidentUnitItem {
   relationshipId: string;
@@ -91,9 +92,18 @@ export default function ProfileTabScreen() {
     }
   }, [user]);
 
+  const { refetchInterval } = useScreenLiveSync(
+    useCallback(() => {
+      void qc.invalidateQueries({ queryKey: ['mobile-resident-units'] });
+      void qc.invalidateQueries({ queryKey: ['mobile-unit-members'] });
+      void qc.invalidateQueries({ queryKey: ['mobile-my-activity'] });
+    }, [qc]),
+  );
+
   const unitsQuery = useQuery({
     queryKey: ['mobile-resident-units'],
     queryFn: () => mobileApiRequest<ResidentUnitItem[]>('/resident/units'),
+    refetchInterval,
   });
 
   const primaryRel = unitsQuery.data?.[0];
@@ -108,11 +118,13 @@ export default function ProfileTabScreen() {
     queryKey: ['mobile-unit-members', primaryUnitId],
     queryFn: () => mobileApiRequest<UnitMembersResponse>(`/units/${primaryUnitId}/members`),
     enabled: Boolean(primaryUnitId),
+    refetchInterval,
   });
 
   const activityQuery = useQuery({
     queryKey: ['mobile-my-activity'],
     queryFn: () => mobileApiRequest<MyAuditResponse>('/audit-logs?mine=true&pageSize=8'),
+    refetchInterval,
   });
 
   const saveProfileMut = useMutation({

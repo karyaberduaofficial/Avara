@@ -289,8 +289,8 @@ export function AccessControlPanel({ user }: { user: CurrentStaffUser }) {
           </div>
           <div className="flex items-center gap-2">
             <StatusBadge
-              label={wsConnected ? 'Live WS Connected' : 'WS Reconnecting'}
-              tone={wsConnected ? 'success' : 'warning'}
+              label={wsConnected ? 'Live WS Connected' : 'Auto-Sync 5 dtk'}
+              tone="success"
             />
             <button
               type="button"

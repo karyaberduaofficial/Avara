@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { colors, DEVICE_LIFECYCLE_BADGES, INTEGRATION_MODE_BADGES, layout } from '@avara/ui-tokens';
 import type { DeviceLifecycleStatus, IntegrationMode } from '@avara/shared-types';
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { mobileApiRequest } from '../../src/lib/api';
+import { useScreenLiveSync } from '../../src/lib/use-live-sync';
 
 interface ResidentUnitItem {
   unit: { id: string; unitCode: string; occupancyMode: string };
@@ -64,11 +65,21 @@ function deviceIcon(category: string): keyof typeof Ionicons.glyphMap {
 
 export default function DevicesTabScreen() {
   const qc = useQueryClient();
+  const [manualRefreshing, setManualRefreshing] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  const { refetchInterval } = useScreenLiveSync(
+    useCallback(() => {
+      void qc.invalidateQueries({ queryKey: ['mobile-resident-units'] });
+      void qc.invalidateQueries({ queryKey: ['mobile-unit-devices'] });
+      void qc.invalidateQueries({ queryKey: ['mobile-unit-scenes'] });
+    }, [qc]),
+  );
 
   const unitsQuery = useQuery({
     queryKey: ['mobile-resident-units'],
     queryFn: () => mobileApiRequest<ResidentUnitItem[]>('/resident/units'),
+    refetchInterval,
   });
 
   const primaryUnit = unitsQuery.data?.[0]?.unit;
@@ -77,12 +88,14 @@ export default function DevicesTabScreen() {
     queryKey: ['mobile-unit-devices', primaryUnit?.id],
     queryFn: () => mobileApiRequest<UnitDeviceItem[]>(`/units/${primaryUnit!.id}/devices`),
     enabled: Boolean(primaryUnit?.id),
+    refetchInterval,
   });
 
   const scenesQuery = useQuery({
     queryKey: ['mobile-unit-scenes', primaryUnit?.id],
     queryFn: () => mobileApiRequest<UnitSceneItem[]>(`/units/${primaryUnit!.id}/scenes`),
     enabled: Boolean(primaryUnit?.id),
+    refetchInterval,
   });
 
   const commandMut = useMutation({
@@ -135,10 +148,14 @@ export default function DevicesTabScreen() {
         contentContainerStyle={styles.container}
         refreshControl={
           <RefreshControl
-            refreshing={devicesQuery.isFetching}
-            onRefresh={() => {
-              void devicesQuery.refetch();
-              void scenesQuery.refetch();
+            refreshing={manualRefreshing}
+            onRefresh={async () => {
+              setManualRefreshing(true);
+              try {
+                await Promise.all([devicesQuery.refetch(), scenesQuery.refetch()]);
+              } finally {
+                setManualRefreshing(false);
+              }
             }}
           />
         }

@@ -352,7 +352,7 @@ export default function LoginPage() {
                 </div>
                 <div>
                   <p className="text-xs font-bold text-avara-navy">
-                    Unduh APK Android · AVARA Living v1.0.0
+                    Unduh APK Android · AVARA Living (Terbaru)
                   </p>
                   <p className="text-[11px] text-avara-muted">
                     Aplikasi Android native (.APK) gratis tanpa Google Play Store

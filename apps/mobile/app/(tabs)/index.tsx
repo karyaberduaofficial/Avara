@@ -1,8 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { colors, INTEGRATION_MODE_BADGES, layout } from '@avara/ui-tokens';
 import { useRouter } from 'expo-router';
-import React from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   ImageBackground,
@@ -16,6 +16,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../../src/context/auth-context';
 import { mobileApiRequest } from '../../src/lib/api';
+import { useScreenLiveSync } from '../../src/lib/use-live-sync';
 
 const HERO_RESIDENCE_IMG = require('../../assets/images/hero-residence.jpg');
 
@@ -84,10 +85,22 @@ function getInitials(name?: string): string {
 
 export default function ResidentHomeScreen() {
   const router = useRouter();
+  const qc = useQueryClient();
   const { user, reloadMe } = useAuth();
+  const [manualRefreshing, setManualRefreshing] = useState(false);
   const units = user?.unitRelationships ?? [];
   const primaryRel = units[0];
   const primaryUnitId = primaryRel?.unit.id;
+
+  const { refetchInterval } = useScreenLiveSync(
+    useCallback(() => {
+      void qc.invalidateQueries({ queryKey: ['home-unit-devices'] });
+      void qc.invalidateQueries({ queryKey: ['home-access-points'] });
+      void qc.invalidateQueries({ queryKey: ['home-packages'] });
+      void qc.invalidateQueries({ queryKey: ['home-bookings'] });
+      void qc.invalidateQueries({ queryKey: ['home-notifications'] });
+    }, [qc]),
+  );
 
   const configQuery = useQuery({
     queryKey: ['app-config'],
@@ -98,24 +111,28 @@ export default function ResidentHomeScreen() {
     queryKey: ['home-unit-devices', primaryUnitId],
     queryFn: () => mobileApiRequest<DeviceLite[]>(`/units/${primaryUnitId}/devices`),
     enabled: Boolean(primaryUnitId),
+    refetchInterval,
   });
 
   const accessQuery = useQuery({
     queryKey: ['home-access-points'],
     queryFn: () => mobileApiRequest<AccessPointLite[]>('/access/points'),
     enabled: Boolean(user),
+    refetchInterval,
   });
 
   const packagesQuery = useQuery({
     queryKey: ['home-packages'],
     queryFn: () => mobileApiRequest<PackageLite[]>('/packages'),
     enabled: Boolean(user),
+    refetchInterval,
   });
 
   const bookingsQuery = useQuery({
     queryKey: ['home-bookings'],
     queryFn: () => mobileApiRequest<BookingLite[]>('/facility-bookings'),
     enabled: Boolean(user),
+    refetchInterval,
   });
 
   const notifQuery = useQuery({
@@ -123,6 +140,7 @@ export default function ResidentHomeScreen() {
     queryFn: () =>
       mobileApiRequest<{ items: NotificationLite[]; unreadCount: number }>('/notifications'),
     enabled: Boolean(user),
+    refetchInterval,
   });
 
   const waitingPackages = (packagesQuery.data ?? []).filter(
@@ -140,14 +158,21 @@ export default function ResidentHomeScreen() {
   const simBadge = INTEGRATION_MODE_BADGES.SIMULATED;
   const demoBadge = INTEGRATION_MODE_BADGES.DEMO_MEDIA;
 
-  const refreshAll = () => {
-    void reloadMe();
-    void configQuery.refetch();
-    void devicesQuery.refetch();
-    void accessQuery.refetch();
-    void packagesQuery.refetch();
-    void bookingsQuery.refetch();
-    void notifQuery.refetch();
+  const refreshAll = async () => {
+    setManualRefreshing(true);
+    try {
+      await Promise.all([
+        reloadMe(),
+        configQuery.refetch(),
+        devicesQuery.refetch(),
+        accessQuery.refetch(),
+        packagesQuery.refetch(),
+        bookingsQuery.refetch(),
+        notifQuery.refetch(),
+      ]);
+    } finally {
+      setManualRefreshing(false);
+    }
   };
 
   return (
@@ -155,7 +180,7 @@ export default function ResidentHomeScreen() {
       <ScrollView
         contentContainerStyle={styles.container}
         refreshControl={
-          <RefreshControl refreshing={configQuery.isFetching} onRefresh={refreshAll} />
+          <RefreshControl refreshing={manualRefreshing} onRefresh={() => void refreshAll()} />
         }
       >
         {/* Top Greeting Header */}

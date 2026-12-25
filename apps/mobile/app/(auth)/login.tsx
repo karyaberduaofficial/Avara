@@ -435,7 +435,7 @@ export default function ResidentLoginScreen() {
                     style={({ pressed }) => [styles.apkBtn, pressed && styles.pressed]}
                   >
                     <Ionicons name="logo-android" size={17} color={colors.brand.gold200} />
-                    <Text style={styles.apkBtnText}>Unduh APK Android (v1.0.0 · Gratis)</Text>
+                    <Text style={styles.apkBtnText}>Unduh APK Android (Terbaru · Gratis)</Text>
                     <Ionicons name="download-outline" size={16} color="#FFFFFF" />
                   </Pressable>
                   {installPrompt ? (
